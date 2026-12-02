@@ -69,7 +69,8 @@ export const accountStateActionOf = (action: Codec): AccountStateAction => {
 };
 
 /** A nullifier's first two bytes, read big-endian: the bucket clients query by */
-export const nullifierPrefixOf = (nullifier: string): number => parseInt(nullifier.slice(2, 6), 16);
+export const nullifierPrefixOf = (nullifier: string): number =>
+  Number.parseInt(nullifier.slice(2, 6), 16);
 
 /**
  * `AccountStateUpdated` (from 8.2.1): the action that produced an account tree leaf. The chain
