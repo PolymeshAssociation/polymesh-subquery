@@ -14,6 +14,7 @@ import {
   getTextValue,
 } from '../../../utils';
 import { extractArgs } from '../common';
+import { registrationUpdateOf } from './mapConfidentialAccountState';
 import { storedText } from '../../../utils/text';
 
 type AssetEncryptionKey = Pick<
@@ -166,20 +167,29 @@ export const handleConfidentialAssetMinted = async (event: SubstrateEvent): Prom
   }
 };
 
+/**
+ * An asset registered to a confidential account, by the account's owner. From 8.2.1 the chain
+ * reports the account state the registration started, just before this event: the row links it
+ * and keeps its nullifier derivation counter.
+ */
 export const handleConfidentialAccountAssetRegistered = async (
   event: SubstrateEvent
 ): Promise<void> => {
   const { params, blockEventId } = extractArgs(event);
 
-  const [, rawAccount, rawAssetId] = params;
+  const [rawDid, rawAccount, rawAssetId] = params;
 
   const accountId = getTextValue(rawAccount);
   const assetId = getTextValue(rawAssetId);
+  const initialUpdate = registrationUpdateOf(event, accountId, assetId);
 
   await ConfidentialAccountAsset.create({
     id: `${assetId}/${accountId}`,
     accountId,
     assetId,
+    identityId: getTextValue(rawDid),
+    counter: initialUpdate?.counter,
+    initialUpdateId: initialUpdate?.id,
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
   }).save();

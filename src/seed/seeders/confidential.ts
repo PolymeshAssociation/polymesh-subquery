@@ -209,22 +209,30 @@ export const confidentialSharedKeyRecipientSeeder: Seeder<ConfidentialSharedKeyR
     }),
 };
 
+/**
+ * An asset registered to an account, by the account's owner: only the owner can register one. Storage
+ * keeps neither the registration's nullifier derivation counter nor the account state update it
+ * made, so a seeded row has neither.
+ */
 export const confidentialAccountAssetSeeder: Seeder<ConfidentialAccountAsset> = {
   entity: 'ConfidentialAccountAsset',
-  reads: ['confidentialAssets.accountAssetRegistrations'],
-  rows: (snap, ctx) =>
-    rowsOf(snap, 'confidentialAssets.accountAssetRegistrations', ({ args, value }) =>
+  reads: ['confidentialAssets.accountAssetRegistrations', 'confidentialAssets.accountDid'],
+  async *rows(snap, ctx) {
+    const owners = await snap.map('confidentialAssets.accountDid');
+    yield* rowsOf(snap, 'confidentialAssets.accountAssetRegistrations', ({ args, value }) =>
       value.toJSON() === true
         ? [
             ConfidentialAccountAsset.create({
               id: `${args[1].toString()}/${args[0].toString()}`,
               accountId: args[0].toString(),
               assetId: args[1].toString(),
+              identityId: owners.get(args[0].toString())?.value?.toString() ?? '',
               ...created(ctx),
             }),
           ]
         : []
-    ),
+    );
+  },
 };
 
 const SETTLEMENT_STATUS: Record<string, ConfidentialSettlementStatusEnum> = {

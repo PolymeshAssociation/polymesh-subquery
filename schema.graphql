@@ -876,8 +876,10 @@ enum EventIdEnum {
   Seeded
 
   ## added by scripts/sync-metadata.ts ##
+  AccountStateUpdated
   ControllerTransferTo
   EncryptionKeyDistributed
+  FeeAccountStateUpdated
   FrozenBalanceSet
   NFTApproval
   NFTApprovalForAll
@@ -4073,6 +4075,20 @@ enum ConfidentialCurveTreeEnum {
   FeeAccount
 }
 
+"The action that produced an account state, as the chain reports it from 8.2.1"
+enum ConfidentialAccountStateUpdateKind {
+  AccountAssetRegistration
+  AssetMinting
+  SenderAffirmation
+  ReceiverAffirmation
+  SenderUpdateCounter
+  ReceiverClaim
+  SenderRevertAffirmation
+  ReceiverRevertAffirmation
+  InstantSenderAffirmation
+  InstantReceiverAffirmation
+}
+
 """
 A key the asset's new legs are encrypted to: every key the asset names as an auditor's and every
 mediator's key, which the chain keeps as one set without recording which is which. Holding the key
@@ -4177,6 +4193,18 @@ type ConfidentialAccountAsset @entity {
   id: ID!
   account: ConfidentialAccount! @index(unique: false)
   asset: ConfidentialAsset! @index(unique: false)
+  "The identity that registered the asset to the account: the account's owner"
+  identity: Identity!
+  """
+  The nullifier derivation counter (`NullifierSkGenCounter`) the registration started the account
+  state at; not the pending transaction counter. Set from 8.2.1, and not for a seeded row
+  """
+  counter: Int
+  """
+  The account state update the registration made, the first leaf of this account and asset. Set
+  from 8.2.1, and not for a seeded row
+  """
+  initialUpdate: ConfidentialAccountStateUpdate
   updatedEvent: Event!
   createdEvent: Event!
 }
@@ -4211,6 +4239,8 @@ type ConfidentialLeg @entity {
   """
   encryptedData: String!
   affirmations: [ConfidentialLegAffirmation!]! @derivedFrom(field: "leg")
+  "The account state updates that affirmed, claimed, reverted or settled this leg (from 8.2.1)"
+  accountStateUpdates: [ConfidentialAccountStateUpdate!]! @derivedFrom(field: "leg")
   updatedEvent: Event!
   createdEvent: Event!
 }
@@ -4244,8 +4274,45 @@ type ConfidentialCurveTreeLeaf @entity {
   """
   The compressed leaf value commitment (hex)
   """
-  value: String!
+  value: String! @index(unique: false)
   updatedEvent: Event!
+  createdEvent: Event!
+}
+
+"""
+A new account state, one per leaf of the account curve tree, and the action that produced it (from
+8.2.1). A client that lost its local account state rebuilds it from these: each update but a
+registration spends the nullifier of the state it replaces, so the nullifiers a client derives
+lead it from one update to the next. Not seeded: storage keeps a spent nullifier, not the update
+that spent it
+"""
+type ConfidentialAccountStateUpdate @entity {
+  "The account tree leaf index, zero-padded so that the id orders numerically"
+  id: ID!
+  kind: ConfidentialAccountStateUpdateKind!
+  "The account tree leaf holding the new state's commitment"
+  leaf: ConfidentialCurveTreeLeaf!
+  "The nullifier of the state this update replaced (hex); none for an asset registration"
+  nullifier: String @index(unique: true)
+  """
+  The nullifier's first two bytes read big-endian (0-65535); none for an asset registration.
+  Querying a bucket rather than the nullifier keeps which updates are one account's from whoever
+  serves the query
+  """
+  nullifierPrefix: Int @index(unique: false)
+  "The settlement leg the update affirmed, claimed, reverted or settled; none for a registration or a mint"
+  leg: ConfidentialLeg
+  "The account registered or minted to; set for a registration or a mint only"
+  account: ConfidentialAccount
+  "The asset registered or minted; set for a registration or a mint only"
+  asset: ConfidentialAsset
+  "The amount minted; set for a mint only"
+  amount: BigInt
+  """
+  The nullifier derivation counter (`NullifierSkGenCounter`) the registration started at; not the
+  pending transaction counter. Set for a registration only
+  """
+  counter: Int
   createdEvent: Event!
 }
 

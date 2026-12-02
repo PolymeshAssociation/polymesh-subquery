@@ -440,8 +440,14 @@ const filters: Record<string, Record<string, string[]>> = {
     ReceiverAffirmationReverted: ['handleConfidentialLegPartyUpdated'],
     ReceiverClaimed: ['handleConfidentialLegPartyUpdated'],
     SettlementStatusUpdated: ['handleConfidentialSettlementStatusUpdated'],
+    // Deprecated from 8.2.1 but still emitted, just before the matching `*StateUpdated`
     AccountStateLeafInserted: ['handleConfidentialCurveTreeLeafUpdated'],
     FeeAccountStateLeafInserted: ['handleConfidentialCurveTreeLeafUpdated'],
+    // From 8.2.1: the action behind each account tree leaf, which state recovery reads
+    AccountStateUpdated: ['handleConfidentialAccountStateUpdated'],
+    // From 8.2.1: the same for the fee account tree. Fee accounts are not modelled yet, so it stays
+    // queryable as the raw `Event`; its leaf is still stored from `FeeAccountStateLeafInserted`.
+    FeeAccountStateUpdated: [],
     AssetStateLeafUpdated: ['handleConfidentialCurveTreeLeafUpdated'],
     AssetCurveTreeRootUpdated: [],
     AccountCurveTreeRootUpdated: [],

@@ -38,8 +38,10 @@ describe.each([3_001, 5_000_003, 6_002_010, 7_002_000, 8_000_020, 8_001_020])(
       item => {
         const [section, name] = item.split('.');
         const storage = findStorage(section, name);
-        // an item only one chain runs, which these metadata (one chain's) may not have
-        if (!storage && (rangeAt(item, spec) as Range).chains.length < 2) {
+        // these metadata are one chain's, which may not run an item the other does: one only a
+        // single chain runs, or a pallet one chain added later, with the same shape
+        const palletHere = (api.query as Record<string, unknown>)[section] !== undefined;
+        if (!storage && (!palletHere || (rangeAt(item, spec) as Range).chains.length < 2)) {
           return;
         }
 

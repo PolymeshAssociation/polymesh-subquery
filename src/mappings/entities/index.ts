@@ -9,6 +9,7 @@ export * from './assets/mapCompliance';
 export * from './confidentialAssets/mapConfidentialAccount';
 export * from './confidentialAssets/mapConfidentialAsset';
 export * from './confidentialAssets/mapConfidentialCurveTree';
+export * from './confidentialAssets/mapConfidentialAccountState';
 export * from './confidentialAssets/mapConfidentialSettlement';
 export * from './assets/mapCheckpoint';
 export * from './assets/mapCorporateAction';

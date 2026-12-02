@@ -102,6 +102,14 @@ describe('from 8.0', () => {
     expect(Object.keys(rows('ConfidentialAccountAsset'))).toEqual([`3/${ACCOUNT}`]);
   });
 
+  it("seeds a registration with the account's owner, who alone can register it", () => {
+    const registration = rows('ConfidentialAccountAsset')[`3/${ACCOUNT}`];
+    expect(registration).toMatchObject({ identityId: DID });
+    // storage keeps neither the registration's counter nor the update it made
+    expect(registration.counter).toBeUndefined();
+    expect(registration.initialUpdateId).toBeUndefined();
+  });
+
   it('seeds a settlement in flight with its legs, and the affirmations made so far', () => {
     expect(rows('ConfidentialSettlement')[SETTLEMENT]).toMatchObject({
       legCount: 1,

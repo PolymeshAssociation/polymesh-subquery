@@ -1,0 +1,143 @@
+import { Codec } from '@polkadot/types/types';
+import { SubstrateEvent } from '@subql/types';
+import {
+  ConfidentialAccountStateUpdate,
+  ConfidentialAccountStateUpdateKind,
+  ConfidentialCurveTreeEnum,
+} from '../../../types';
+import { getBigIntValue, getNumberValue, getTextValue, padNumericId } from '../../../utils';
+import { blockEvents } from '../../../utils/blockEvents';
+import { fieldOf, memberOf, textOf, UnexpectedShapeError } from '../../../utils/codec';
+import { extractArgs } from '../common';
+import { getLegRef } from './mapConfidentialSettlement';
+
+/** What an `AccountStateUpdateAction` says, as the update row stores it */
+export interface AccountStateAction {
+  kind: ConfidentialAccountStateUpdateKind;
+  nullifier?: string;
+  legId?: string;
+  accountId?: string;
+  assetId?: string;
+  amount?: bigint;
+  counter?: number;
+}
+
+const field = (struct: Codec, name: string): Codec => {
+  const value = fieldOf(struct, name);
+  if (!value) {
+    throw new UnexpectedShapeError(`AccountStateUpdateAction has no ${name}`);
+  }
+  return value;
+};
+
+/**
+ * The variant and its fields. The kind is read from the codec's variant name, not its JSON, which
+ * camelCases it; the amount from its text, as the JSON of a large `u64` is hex.
+ */
+export const accountStateActionOf = (action: Codec): AccountStateAction => {
+  const kind = textOf(action, 'type') as ConfidentialAccountStateUpdateKind;
+  if (!Object.values(ConfidentialAccountStateUpdateKind).includes(kind)) {
+    throw new UnexpectedShapeError(`Unknown account state update action: ${kind}`);
+  }
+  const fields = memberOf(action, 'value');
+
+  switch (kind) {
+    case ConfidentialAccountStateUpdateKind.AccountAssetRegistration:
+      return {
+        kind,
+        accountId: getTextValue(field(fields, 'account')),
+        assetId: getTextValue(field(fields, 'assetId')),
+        counter: getNumberValue(field(fields, 'counter')),
+      };
+    case ConfidentialAccountStateUpdateKind.AssetMinting:
+      return {
+        kind,
+        nullifier: field(fields, 'nullifier').toHex(),
+        accountId: getTextValue(field(fields, 'account')),
+        assetId: getTextValue(field(fields, 'assetId')),
+        amount: getBigIntValue(field(fields, 'amount')),
+      };
+    default: {
+      const { settlementId, legId } = getLegRef(field(fields, 'legRef'));
+      return {
+        kind,
+        nullifier: field(fields, 'nullifier').toHex(),
+        legId: `${settlementId}/${legId}`,
+      };
+    }
+  }
+};
+
+/** A nullifier's first two bytes, read big-endian: the bucket clients query by */
+export const nullifierPrefixOf = (nullifier: string): number => parseInt(nullifier.slice(2, 6), 16);
+
+/**
+ * `AccountStateUpdated` (from 8.2.1): the action that produced an account tree leaf. The chain
+ * emits it right after `AccountStateLeafInserted` for the same leaf, so the leaf row exists; and,
+ * in a registration or a mint, before `AccountAssetRegistered` or `AssetMinted`. A settlement's
+ * legs are written by `SettlementCreated`, which an instant settlement emits before its
+ * affirmations.
+ */
+export const handleConfidentialAccountStateUpdated = async (
+  event: SubstrateEvent
+): Promise<void> => {
+  const { params, blockEventId } = extractArgs(event);
+
+  const [rawLeafIndex, , rawAction] = params;
+
+  const leafIndex = getTextValue(rawLeafIndex);
+  const { kind, nullifier, legId, accountId, assetId, amount, counter } =
+    accountStateActionOf(rawAction);
+
+  await ConfidentialAccountStateUpdate.create({
+    id: padNumericId(leafIndex),
+    kind,
+    leafId: `${ConfidentialCurveTreeEnum.Account}/${leafIndex}`,
+    nullifier,
+    nullifierPrefix: nullifier === undefined ? undefined : nullifierPrefixOf(nullifier),
+    legId,
+    accountId,
+    assetId,
+    amount,
+    counter,
+    createdEventId: blockEventId,
+  }).save();
+};
+
+/**
+ * The update an `AccountAssetRegistered` made: the `AccountStateUpdated` registration for the same
+ * account and asset that its extrinsic emitted before it. Read from the block rather than the store,
+ * so it holds however many the batch registers. None before 8.2.1, which reports no update.
+ */
+export const registrationUpdateOf = (
+  event: SubstrateEvent,
+  accountId: string,
+  assetId: string
+): { id: string; counter?: number } | undefined => {
+  const records = blockEvents(event.block);
+  const extrinsicOf = (idx: number): number | undefined => {
+    const { phase } = records[idx];
+    return phase.isApplyExtrinsic ? phase.asApplyExtrinsic.toNumber() : undefined;
+  };
+  if (records.length <= event.idx) {
+    return undefined;
+  }
+  const extrinsic = extrinsicOf(event.idx);
+
+  for (let idx = event.idx - 1; idx >= 0 && extrinsicOf(idx) === extrinsic; idx -= 1) {
+    const { section, method, data } = records[idx].event;
+    if (section !== 'confidentialAssets' || method !== 'AccountStateUpdated') {
+      continue;
+    }
+    const action = accountStateActionOf(data[2]);
+    if (
+      action.kind === ConfidentialAccountStateUpdateKind.AccountAssetRegistration &&
+      action.accountId === accountId &&
+      action.assetId === assetId
+    ) {
+      return { id: padNumericId(getTextValue(data[0])), counter: action.counter };
+    }
+  }
+
+  return undefined;
+};

@@ -364,6 +364,7 @@ describe('confidential asset handlers', () => {
       expect.objectContaining({
         accountId: ACCOUNT_KEY,
         assetId: '42',
+        identityId: TEST_DID,
       })
     );
   });
