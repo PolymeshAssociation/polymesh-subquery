@@ -104,6 +104,7 @@ const main = async () => {
           {
             specVersion,
             specName: version.specName.toString(),
+            ss58Format: api.registry.chainSS58,
             block: n,
             events: records.map(record => {
               const { args, refs } = eventArgs(record.event, specVersion);

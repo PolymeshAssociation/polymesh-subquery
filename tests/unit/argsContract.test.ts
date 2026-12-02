@@ -13,7 +13,8 @@ import { encodeArgs } from '../../src/mappings/args/encode';
 
 const DIR = join(__dirname, '..', 'fixtures', 'args');
 
-const registryFor = (specName: string, specVersion: number) => {
+/** `ss58Format` is the capturing chain's: mainnet fixtures predate the field and are 12 */
+const registryFor = (specName: string, specVersion: number, ss58Format = 12) => {
   const registry = new TypeRegistry();
   registry.setKnownTypes({ typesBundle: chainTypes.typesBundle as never });
   registry.register(chainTypes.types as never);
@@ -23,7 +24,7 @@ const registryFor = (specName: string, specVersion: number) => {
     gunzipSync(readFileSync(join(DIR, 'metadata', `${specVersion}.bin.gz`)))
   );
   registry.setMetadata(metadata);
-  registry.setChainProperties(registry.createType('ChainProperties', { ss58Format: 12 }));
+  registry.setChainProperties(registry.createType('ChainProperties', { ss58Format }));
   return registry;
 };
 
@@ -32,7 +33,7 @@ const fixtures = readdirSync(DIR)
   .map(file => JSON.parse(readFileSync(join(DIR, file), 'utf8')));
 
 describe.each(fixtures)('the canonical encoding at spec $specVersion', fixture => {
-  const registry = registryFor(fixture.specName, fixture.specVersion);
+  const registry = registryFor(fixture.specName, fixture.specVersion, fixture.ss58Format);
 
   it('encodes every event exactly as the contract says', () => {
     for (const expected of fixture.events) {
