@@ -4087,6 +4087,8 @@ enum ConfidentialAccountStateUpdateKind {
   ReceiverRevertAffirmation
   InstantSenderAffirmation
   InstantReceiverAffirmation
+  "An action this schema doesn't know yet: its fields are still read by name, and an `UnknownEnumValue` anomaly records it"
+  Unknown
 }
 
 """
@@ -4196,8 +4198,10 @@ type ConfidentialAccountAsset @entity {
   "The identity that registered the asset to the account: the account's owner"
   identity: Identity!
   """
-  The nullifier derivation counter (`NullifierSkGenCounter`) the registration started the account
-  state at; not the pending transaction counter. Set from 8.2.1, and not for a seeded row
+  The nullifier derivation counter (`NullifierSkGenCounter`) the account asset uses now, which a
+  recovering client derives its nullifiers from; not the pending transaction counter, which only
+  the state commitment holds. Set at registration, and changed when an unfrozen account starts a
+  new nullifier sequence. Set from 8.2.1, and not for a seeded row
   """
   counter: Int
   """
@@ -4302,15 +4306,16 @@ type ConfidentialAccountStateUpdate @entity {
   nullifierPrefix: Int @index(unique: false)
   "The settlement leg the update affirmed, claimed, reverted or settled; none for a registration or a mint"
   leg: ConfidentialLeg
-  "The account registered or minted to; set for a registration or a mint only"
+  "The account the action names; today a registration's or a mint's"
   account: ConfidentialAccount
-  "The asset registered or minted; set for a registration or a mint only"
+  "The asset the action names; today a registration's or a mint's"
   asset: ConfidentialAsset
-  "The amount minted; set for a mint only"
+  "The amount the action names; today a mint's"
   amount: BigInt
   """
-  The nullifier derivation counter (`NullifierSkGenCounter`) the registration started at; not the
-  pending transaction counter. Set for a registration only
+  The nullifier derivation counter (`NullifierSkGenCounter`) the action reported; not the pending
+  transaction counter. Today only a registration reports one. Unlike the account asset's counter
+  it never changes, so the updates keep the counter's history
   """
   counter: Int
   createdEvent: Event!

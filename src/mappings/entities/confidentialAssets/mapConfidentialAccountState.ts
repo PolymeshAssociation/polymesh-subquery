@@ -7,8 +7,8 @@ import {
 } from '../../../types';
 import { getBigIntValue, getNumberValue, getTextValue, padNumericId } from '../../../utils';
 import { blockEvents } from '../../../utils/blockEvents';
-import { fieldOf, memberOf, textOf, UnexpectedShapeError } from '../../../utils/codec';
-import { extractArgs } from '../common';
+import { fieldOf, memberOf, textOf } from '../../../utils/codec';
+import { EnumContext, extractArgs, toEnum } from '../common';
 import { getLegRef } from './mapConfidentialSettlement';
 
 /** What an `AccountStateUpdateAction` says, as the update row stores it */
@@ -22,50 +22,46 @@ export interface AccountStateAction {
   counter?: number;
 }
 
-const field = (struct: Codec, name: string): Codec => {
-  const value = fieldOf(struct, name);
-  if (!value) {
-    throw new UnexpectedShapeError(`AccountStateUpdateAction has no ${name}`);
-  }
-  return value;
+/** The variant's named fields, or none when it carries no struct */
+const fieldsOf = (action: Codec): Codec | undefined => {
+  const value = memberOf(action, 'value');
+  return value instanceof Map ? value : undefined;
 };
 
 /**
- * The variant and its fields. The kind is read from the codec's variant name, not its JSON, which
- * camelCases it; the amount from its text, as the JSON of a large `u64` is hex.
+ * The variant and whichever of its fields the row stores, each read by name wherever the variant
+ * has it, so a variant this indexer doesn't know yet still records its nullifier, leg and counter.
+ * The kind is read from the codec's variant name, not its JSON, which camelCases it; an unknown one
+ * is stored as `Unknown`, with an anomaly when `context` says where it came from. Recovery walks
+ * from one nullifier to the next, so skipping the row would strand a client at that nullifier;
+ * the kind is only a hint. The amount is read from its text, as the JSON of a large `u64` is hex.
  */
-export const accountStateActionOf = (action: Codec): AccountStateAction => {
-  const kind = textOf(action, 'type') as ConfidentialAccountStateUpdateKind;
-  if (!Object.values(ConfidentialAccountStateUpdateKind).includes(kind)) {
-    throw new UnexpectedShapeError(`Unknown account state update action: ${kind}`);
-  }
-  const fields = memberOf(action, 'value');
+export const accountStateActionOf = (action: Codec, context?: EnumContext): AccountStateAction => {
+  const kind = toEnum(
+    ConfidentialAccountStateUpdateKind,
+    textOf(action, 'type'),
+    ConfidentialAccountStateUpdateKind.Unknown,
+    context
+  );
+  const fields = fieldsOf(action);
+  const field = (name: string): Codec | undefined => (fields ? fieldOf(fields, name) : undefined);
+  const read = <T>(name: string, as: (value: Codec) => T): T | undefined => {
+    const value = field(name);
+    return value === undefined ? undefined : as(value);
+  };
 
-  switch (kind) {
-    case ConfidentialAccountStateUpdateKind.AccountAssetRegistration:
-      return {
-        kind,
-        accountId: getTextValue(field(fields, 'account')),
-        assetId: getTextValue(field(fields, 'assetId')),
-        counter: getNumberValue(field(fields, 'counter')),
-      };
-    case ConfidentialAccountStateUpdateKind.AssetMinting:
-      return {
-        kind,
-        nullifier: field(fields, 'nullifier').toHex(),
-        accountId: getTextValue(field(fields, 'account')),
-        assetId: getTextValue(field(fields, 'assetId')),
-        amount: getBigIntValue(field(fields, 'amount')),
-      };
-    default: {
-      const { settlementId, legId } = getLegRef(field(fields, 'legRef'));
-      return {
-        kind,
-        nullifier: field(fields, 'nullifier').toHex(),
-        legId: `${settlementId}/${legId}`,
-      };
-    }
-  }
+  return {
+    kind,
+    nullifier: read('nullifier', value => value.toHex()),
+    legId: read('legRef', value => {
+      const { settlementId, legId } = getLegRef(value);
+      return `${settlementId}/${legId}`;
+    }),
+    accountId: read('account', getTextValue),
+    assetId: read('assetId', getTextValue),
+    amount: read('amount', getBigIntValue),
+    counter: read('counter', getNumberValue),
+  };
 };
 
 /** A nullifier's first two bytes, read big-endian: the bucket clients query by */
@@ -87,8 +83,10 @@ export const handleConfidentialAccountStateUpdated = async (
   const [rawLeafIndex, , rawAction] = params;
 
   const leafIndex = getTextValue(rawLeafIndex);
-  const { kind, nullifier, legId, accountId, assetId, amount, counter } =
-    accountStateActionOf(rawAction);
+  const { kind, nullifier, legId, accountId, assetId, amount, counter } = accountStateActionOf(
+    rawAction,
+    { enumName: 'ConfidentialAccountStateUpdateKind', block: event.block, eventIdx: event.idx }
+  );
 
   await ConfidentialAccountStateUpdate.create({
     id: padNumericId(leafIndex),
@@ -104,6 +102,9 @@ export const handleConfidentialAccountStateUpdated = async (
     createdEventId: blockEventId,
   }).save();
 };
+
+/** The first runtime that reports each account state update, a registration's among them */
+export const ACCOUNT_STATE_UPDATES_FROM = 8_002_010;
 
 /**
  * The update an `AccountAssetRegistered` made: the `AccountStateUpdated` registration for the same
@@ -130,7 +131,11 @@ export const registrationUpdateOf = (
     if (section !== 'confidentialAssets' || method !== 'AccountStateUpdated') {
       continue;
     }
-    const action = accountStateActionOf(data[2]);
+    const action = accountStateActionOf(data[2], {
+      enumName: 'ConfidentialAccountStateUpdateKind',
+      block: event.block,
+      eventIdx: idx,
+    });
     if (
       action.kind === ConfidentialAccountStateUpdateKind.AccountAssetRegistration &&
       action.accountId === accountId &&

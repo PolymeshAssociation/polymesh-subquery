@@ -1,6 +1,7 @@
 import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import {
+  AnomalyKind,
   ConfidentialAccountAsset,
   ConfidentialAsset,
   ConfidentialAssetEncryptionKey,
@@ -12,9 +13,11 @@ import {
   getNumberValue,
   getStringArrayValue,
   getTextValue,
+  specVersionOf,
 } from '../../../utils';
+import { recordAnomaly } from '../../../utils/anomaly';
 import { extractArgs } from '../common';
-import { registrationUpdateOf } from './mapConfidentialAccountState';
+import { ACCOUNT_STATE_UPDATES_FROM, registrationUpdateOf } from './mapConfidentialAccountState';
 import { storedText } from '../../../utils/text';
 
 type AssetEncryptionKey = Pick<
@@ -170,18 +173,32 @@ export const handleConfidentialAssetMinted = async (event: SubstrateEvent): Prom
 /**
  * An asset registered to a confidential account, by the account's owner. From 8.2.1 the chain
  * reports the account state the registration started, just before this event: the row links it
- * and keeps its nullifier derivation counter.
+ * and keeps its nullifier derivation counter. Should a runtime that reports it not have, the row
+ * would look like one from before 8.2.1, so the miss is recorded as an anomaly.
  */
 export const handleConfidentialAccountAssetRegistered = async (
   event: SubstrateEvent
 ): Promise<void> => {
-  const { params, blockEventId } = extractArgs(event);
+  const { params, blockEventId, block, eventIdx, moduleId, eventId } = extractArgs(event);
 
   const [rawDid, rawAccount, rawAssetId] = params;
 
   const accountId = getTextValue(rawAccount);
   const assetId = getTextValue(rawAssetId);
   const initialUpdate = registrationUpdateOf(event, accountId, assetId);
+
+  if (!initialUpdate && specVersionOf(block) >= ACCOUNT_STATE_UPDATES_FROM) {
+    await recordAnomaly({
+      kind: AnomalyKind.UnreadableValue,
+      detail:
+        `AccountAssetRegistered of asset ${assetId} to account ${accountId} found no ` +
+        'AccountStateUpdated registration earlier in its extrinsic; initialUpdate and counter left unset',
+      block,
+      eventIdx,
+      moduleId,
+      eventId,
+    });
+  }
 
   await ConfidentialAccountAsset.create({
     id: `${assetId}/${accountId}`,

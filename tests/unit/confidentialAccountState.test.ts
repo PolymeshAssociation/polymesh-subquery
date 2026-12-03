@@ -87,11 +87,15 @@ const HANDLERS: Partial<Record<string, (event: SubstrateEvent) => Promise<void>>
 };
 
 /** Every confidential-assets record of the block through its handler, in chain order */
-const replay = async (block: number, records: BlockRecord[]): Promise<void> => {
+const replay = async (
+  block: number,
+  records: BlockRecord[],
+  specVersion = SPEC_VERSION
+): Promise<void> => {
   const substrateBlock = {
     block: { header: { number: registry.createType('u32', block) } },
     timestamp: new Date('2026-11-25T00:00:00Z'),
-    specVersion: SPEC_VERSION,
+    specVersion,
     events: records,
   };
   for (const [idx, record] of records.entries()) {
@@ -291,6 +295,70 @@ describe('the variants testnet has not emitted yet', () => {
   });
 });
 
+describe('an action this indexer does not know yet', () => {
+  /** An action enum with variants 8.2.1 doesn't have, as a later runtime might add */
+  const laterAction = (action: unknown): Codec =>
+    registry.createType(
+      JSON.stringify({
+        _enum: {
+          AccountUnfreezing: {
+            nullifier: '[u8;32]',
+            account: '[u8;32]',
+            assetId: 'u32',
+            counter: 'u16',
+          },
+          SomethingBare: 'Null',
+        },
+      }) as never,
+      action
+    );
+
+  const laterUpdate = (leafIndex: number, action: unknown): BlockRecord =>
+    record(1, 'AccountStateUpdated', [
+      registry.createType('u64', leafIndex),
+      registry.createType('[u8;32]', bytes32('01')),
+      laterAction(action),
+    ]);
+
+  it('is stored as Unknown with every field it has that the row stores, and reported', async () => {
+    const nullifier = `0x7f01${'00'.repeat(30)}`;
+    await replay(300, [
+      laterUpdate(20, {
+        AccountUnfreezing: { nullifier, account: bytes32('aa'), assetId: 7, counter: 2 },
+      }),
+    ]);
+
+    expect(db.ConfidentialAccountStateUpdate[padId('20')]).toEqual({
+      id: padId('20'),
+      kind: 'Unknown',
+      leafId: 'Account/20',
+      nullifier,
+      nullifierPrefix: 0x7f01,
+      accountId: bytes32('aa'),
+      assetId: '7',
+      counter: 2,
+      createdEventId: eventId(300, 0),
+    });
+    expect(Object.values(db.IndexerAnomaly).map(({ kind, detail }) => [kind, detail])).toEqual([
+      [
+        'UnknownEnumValue',
+        'ConfidentialAccountStateUpdateKind has no member "AccountUnfreezing"; recorded as "Unknown"',
+      ],
+    ]);
+  });
+
+  it('is stored as Unknown even when it carries no fields', async () => {
+    await replay(300, [laterUpdate(21, 'SomethingBare')]);
+
+    expect(db.ConfidentialAccountStateUpdate[padId('21')]).toEqual({
+      id: padId('21'),
+      kind: 'Unknown',
+      leafId: 'Account/21',
+      createdEventId: eventId(300, 0),
+    });
+  });
+});
+
 describe('the nullifier prefix', () => {
   it('is the first two bytes, big-endian', () => {
     expect(nullifierPrefixOf(`0x0001${'ff'.repeat(30)}`)).toBe(1);
@@ -334,23 +402,36 @@ describe("an account asset's initial update", () => {
       counter: 5,
       initialUpdateId: padId('12'),
     });
+    expect(db.IndexerAnomaly).toBeUndefined();
   });
 
-  it('is none before 8.2.1, which reports no update', async () => {
-    await replay(200, [leafInserted(1, 10, bytes32('01')), assetRegistered(1, DID, ACCOUNT, 1)]);
+  it('is none before 8.2.1, which reports no update, and that is no anomaly', async () => {
+    await replay(
+      200,
+      [leafInserted(1, 10, bytes32('01')), assetRegistered(1, DID, ACCOUNT, 1)],
+      8_002_000
+    );
 
     const row = db.ConfidentialAccountAsset[`1/${ACCOUNT}`];
     expect(row).toMatchObject({ identityId: DID });
     expect(row.counter).toBeUndefined();
     expect(row.initialUpdateId).toBeUndefined();
+    expect(db.IndexerAnomaly).toBeUndefined();
   });
 
-  it("is never another extrinsic's update", async () => {
+  it("is never another extrinsic's update, and its absence from 8.2.1 is reported", async () => {
     await replay(200, [
       stateUpdated(1, 10, bytes32('01'), registration(ACCOUNT, 1, 3)),
       assetRegistered(2, DID, ACCOUNT, 1),
     ]);
 
     expect(db.ConfidentialAccountAsset[`1/${ACCOUNT}`].initialUpdateId).toBeUndefined();
+    expect(Object.values(db.IndexerAnomaly)).toEqual([
+      expect.objectContaining({
+        kind: 'UnreadableValue',
+        eventId: 'AccountAssetRegistered',
+        detail: `AccountAssetRegistered of asset 1 to account ${ACCOUNT} found no AccountStateUpdated registration earlier in its extrinsic; initialUpdate and counter left unset`,
+      }),
+    ]);
   });
 });
