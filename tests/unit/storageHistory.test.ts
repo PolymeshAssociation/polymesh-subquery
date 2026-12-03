@@ -23,7 +23,12 @@ describe('the storage history fixture', () => {
 
   it('records the confidential asset pallet testnet runs from 8.0 and mainnet from 8.2.1', () => {
     expect(items['confidentialAssets.details'].ranges).toEqual([
-      expect.objectContaining({ from: 8_000_000, to: null, chains: ['mainnet', 'testnet'] }),
+      expect.objectContaining({
+        from: 8_000_000,
+        to: null,
+        chains: ['mainnet', 'testnet'],
+        joined: { mainnet: 8_002_010 },
+      }),
     ]);
   });
 

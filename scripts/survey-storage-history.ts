@@ -33,6 +33,11 @@ export interface StorageRange extends StorageShape {
   to: number | null;
   /** The chains that ran a spec version in this range */
   chains: string[];
+  /**
+   * A chain that first had this shape after `from`, and the spec version it did: one that gained
+   * the item later than another chain did, so it has no such item before that version
+   */
+  joined?: Record<string, number>;
 }
 
 export interface StorageItemHistory {
@@ -91,8 +96,14 @@ const rangesOf = (
     }
     const chainsHere = seen.map(([chain]) => chain);
     if (open && sameShape(open, shape)) {
-      open.to = spec;
-      open.chains = Array.from(new Set([...open.chains, ...chainsHere])).sort(byCodeUnit);
+      const range = open;
+      range.to = spec;
+      chainsHere
+        .filter(chain => !range.chains.includes(chain))
+        .forEach(chain => {
+          range.joined = { ...range.joined, [chain]: spec };
+        });
+      range.chains = Array.from(new Set([...range.chains, ...chainsHere])).sort(byCodeUnit);
     } else {
       chainsHere.sort(byCodeUnit);
       open = { from: spec, to: spec, ...shape, chains: chainsHere };
