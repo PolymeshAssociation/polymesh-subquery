@@ -210,13 +210,26 @@ export const confidentialSharedKeyRecipientSeeder: Seeder<ConfidentialSharedKeyR
 };
 
 /**
+ * The identity that owns a confidential account. Only the owner can register an asset to it, so an
+ * account with none means a broken snapshot or a decoding bug, not a row to write unlinked.
+ */
+const accountOwnerOf = (owners: ReadonlyMap<string, Entry>, accountId: string): string => {
+  const owner = owners.get(accountId)?.value;
+  if (!owner) {
+    throw new Error(`confidential account ${accountId} has an asset registered but no owner`);
+  }
+  return owner.toString();
+};
+
+/**
  * An asset registered to an account, by the account's owner: only the owner can register one. Storage
  * keeps neither the registration's nullifier derivation counter nor the account state update it
- * made, so a seeded row has neither.
+ * made, so a seeded row has neither, and neither is compared with the index's.
  */
 export const confidentialAccountAssetSeeder: Seeder<ConfidentialAccountAsset> = {
   entity: 'ConfidentialAccountAsset',
   reads: ['confidentialAssets.accountAssetRegistrations', 'confidentialAssets.accountDid'],
+  relative: ['counter', 'initialUpdateId'],
   async *rows(snap, ctx) {
     const owners = await snap.map('confidentialAssets.accountDid');
     yield* rowsOf(snap, 'confidentialAssets.accountAssetRegistrations', ({ args, value }) =>
@@ -226,7 +239,7 @@ export const confidentialAccountAssetSeeder: Seeder<ConfidentialAccountAsset> = 
               id: `${args[1].toString()}/${args[0].toString()}`,
               accountId: args[0].toString(),
               assetId: args[1].toString(),
-              identityId: owners.get(args[0].toString())?.value?.toString() ?? '',
+              identityId: accountOwnerOf(owners, args[0].toString()),
               ...created(ctx),
             }),
           ]

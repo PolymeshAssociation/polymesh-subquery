@@ -108,6 +108,11 @@ describe('from 8.0', () => {
     // storage keeps neither the registration's counter nor the update it made
     expect(registration.counter).toBeUndefined();
     expect(registration.initialUpdateId).toBeUndefined();
+    // so verify-seed doesn't compare them with the index's
+    expect(SEEDERS.find(({ entity }) => entity === 'ConfidentialAccountAsset')?.relative).toEqual([
+      'counter',
+      'initialUpdateId',
+    ]);
   });
 
   it('seeds a settlement in flight with its legs, and the affirmations made so far', () => {
@@ -232,6 +237,30 @@ describe('asset keys from 8.2', () => {
     await expect(seedAssetKeys(chain)).rejects.toThrow(
       "asset 3's keys decode with neither the 8.2 nor the old encoding"
     );
+  });
+});
+
+describe('an asset registered to an account with no owner', () => {
+  it('fails the seed rather than link the registration to no identity', async () => {
+    const chain = fakeChain(8_002_000);
+    chain.put('confidentialAssets.accountAssetRegistrations', [ACCOUNT, 3], true);
+
+    await expect(
+      seed(
+        snapshotAtParent(chain.block),
+        {
+          block: chain.block,
+          blockId: '0000001000',
+          eventId: SEED_EVENT_ID,
+          datetime: new Date(0),
+          specVersion: chain.specVersion,
+        },
+        {
+          seeders: SEEDERS.filter(({ entity }) => entity === 'ConfidentialAccountAsset'),
+          accountRows,
+        }
+      )
+    ).rejects.toThrow(`confidential account ${ACCOUNT} has an asset registered but no owner`);
   });
 });
 
