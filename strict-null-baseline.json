@@ -17,6 +17,6 @@
   "src/mappings/entities/stos/mapSto.ts": 4,
   "src/utils/assets.ts": 3,
   "src/utils/common.ts": 7,
-  "src/utils/ethExtrinsic.ts": 3,
+  "src/utils/ethExtrinsic.ts": 2,
   "src/utils/settlements.ts": 2
 }

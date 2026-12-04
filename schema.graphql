@@ -1971,7 +1971,8 @@ type EvmTransaction @entity {
   input: String!
   "An Ethereum transaction always succeeds at the extrinsic level. This flags the ones that reverted"
   reverted: Boolean! @index(unique: false)
-  revertReason: String
+  "Why it reverted, as the dispatch error's `section.Name` and its docs, as `failureReason` is elsewhere; null unless `reverted`"
+  revertReason: ErrorJson
 }
 
 """
