@@ -345,7 +345,7 @@ describe('asset metadata', () => {
     expect(db['AssetMetadata'][`${ASSET}/Global/5`]).toMatchObject({ isLocked: true });
   });
 
-  it('strips the comma toHuman() leaves in a 4+ digit key id stored on a proposal', async () => {
+  it('reads a 4+ digit key id as a proposal stores it, a decimal string', async () => {
     db['MultiSigProposal'] = {
       '5MultiSig/18': {
         id: '5MultiSig/18',
@@ -356,7 +356,7 @@ describe('asset metadata', () => {
             {
               module: 'asset',
               call: 'set_asset_metadata',
-              args: JSON.stringify({ asset_id: ASSET, key: { Global: '1,234' } }),
+              args: { assetId: ASSET, key: { Global: '1234' } },
             },
           ],
         },
@@ -392,7 +392,7 @@ describe('asset metadata', () => {
             {
               module: 'asset',
               call: 'set_asset_metadata',
-              args: JSON.stringify({ asset_id: ASSET, key: { Global: '5' }, value: 'ipfs://cid' }),
+              args: { assetId: ASSET, key: { Global: '5' }, value: 'ipfs://cid' },
             },
           ],
         },
@@ -441,9 +441,7 @@ describe('asset metadata', () => {
         params: {
           isBatch: false,
           isBridge: false,
-          proposals: [
-            { module: 'asset', call: 'create_asset', args: JSON.stringify({ asset_name: 'X' }) },
-          ],
+          proposals: [{ module: 'asset', call: 'create_asset', args: { assetName: 'X' } }],
         },
       },
     };
@@ -627,11 +625,11 @@ describe('asset metadata', () => {
           isBatch: true,
           isBridge: false,
           proposals: [
-            { module: 'asset', call: 'create_asset', args: JSON.stringify({ asset_name: 'X' }) },
+            { module: 'asset', call: 'create_asset', args: { assetName: 'X' } },
             {
               module: 'asset',
               call: 'set_asset_metadata',
-              args: JSON.stringify({ asset_id: ASSET, key: { Global: '8' } }),
+              args: { assetId: ASSET, key: { Global: '8' } },
             },
           ],
         },
@@ -659,17 +657,20 @@ describe('asset metadata', () => {
     expect(db['AssetMetadata'][`${ASSET}/Global/8`]).toMatchObject({ value: 'blob:nested' });
   });
 
-  it('records an anomaly for a forceBatch proposal, whose calls ProposalAdded does not unwrap', async () => {
-    // `handleMultiSigProposalAdded` detects a batch with `method.startsWith('batch')`, so a
-    // `forceBatch` proposal is stored as one opaque call and its metadata call is not visible here.
+  it('resolves a metadata call inside a forceBatch proposal executed via multiSig.approve', async () => {
     db['MultiSigProposal'] = {
       '5MultiSig/21': {
         id: '5MultiSig/21',
         params: {
-          isBatch: false,
+          isBatch: true,
           isBridge: false,
+          batchCall: 'force_batch',
           proposals: [
-            { module: 'utility', call: 'force_batch', args: JSON.stringify({ calls: [] }) },
+            {
+              module: 'asset',
+              call: 'set_asset_metadata',
+              args: { assetId: ASSET, key: { Global: '9' } },
+            },
           ],
         },
       },
@@ -683,11 +684,43 @@ describe('asset metadata', () => {
         codec('blob:forced'),
         VALUE_DETAIL_NONE(),
       ]),
+      itemCompleted(),
+      batchCompleted(),
       rec('multiSig', 'ProposalExecuted'),
     ];
 
     await handleSetAssetMetadataValue(
       inExtrinsic(multiSigApproveExtrinsic('5MultiSig', '21'), events, 1)
+    );
+
+    expect(db['AssetMetadata'][`${ASSET}/Global/9`]).toMatchObject({ value: 'blob:forced' });
+  });
+
+  it('records an anomaly for a proposed metadata call whose arguments were not stored', async () => {
+    db['MultiSigProposal'] = {
+      '5MultiSig/22': {
+        id: '5MultiSig/22',
+        params: {
+          isBatch: false,
+          isBridge: false,
+          proposals: [{ module: 'asset', call: 'set_asset_metadata' }],
+        },
+      },
+    };
+
+    const events = [
+      rec('multiSig', 'ProposalApproved'),
+      assetRec('SetAssetMetadataValue', [
+        codec('0xdid'),
+        codec(ASSET),
+        codec('blob:unread'),
+        VALUE_DETAIL_NONE(),
+      ]),
+      rec('multiSig', 'ProposalExecuted'),
+    ];
+
+    await handleSetAssetMetadataValue(
+      inExtrinsic(multiSigApproveExtrinsic('5MultiSig', '22'), events, 1)
     );
 
     expect(db['AssetMetadata']).toBeUndefined();

@@ -3967,30 +3967,33 @@ enum MultiSigProposalStatusEnum {
 }
 
 """
-Represents bridge transaction
-"""
-type BridgeTx @jsonField {
-  nonce: String!
-  amount: String!
-  txHash: String!
-  recipient: String!
-}
-
-"""
-Represents a single MultiSigProposal Call
+One call a multisig proposal dispatches
 """
 type SingleProposal @jsonField {
+  "The call's pallet, lowercased as `Extrinsic.moduleId` is"
   module: String!
+  "The call's name in snake_case, as `Extrinsic.callId` is"
   call: String!
-  args: String!
+  "The call's arguments, encoded as described on `ArgumentsJson`. Null when an argument was not the shape its declared type promised; an `IndexerAnomaly` records which"
+  args: ArgumentsJson
 }
 
+"""
+What a multisig proposal dispatches, read from the call that proposed it or, for a proposal the
+index was seeded with, from chain storage
+"""
 type MultiSigProposalParams @jsonField {
+  "Proposed by the bridge: `proposals` is the one `bridge.handle_bridge_tx` the bridge proposed"
   isBridge: Boolean!
+  "The proposal is a `utility` batch, and `proposals` holds the calls it dispatches"
   isBatch: Boolean!
+  "The batch's call name in snake_case, such as `batch_all`, which says how it handles a failing call. Null when the proposal is not a batch"
+  batchCall: String
+  "The calls the proposal dispatches. Null when the proposing call can't be told apart; an `IndexerAnomaly` records why"
   proposals: [SingleProposal!]
-  bridge: [BridgeTx!]
+  "When the proposal expires, as a decimal string of Unix milliseconds. Null when it doesn't"
   expiry: String
+  "Whether the proposal closes once it reaches its threshold. Only runtimes before 7.0 have the setting"
   autoClose: Boolean
 }
 

@@ -1,5 +1,5 @@
 import { Codec } from '@polkadot/types/types';
-import { proposalParamsOf } from '../../mappings/entities/multiSig/mapMultiSigProposal';
+import { CallCodec, proposalParamsOf } from '../../mappings/entities/multiSig/proposalParams';
 import {
   MultiSig,
   MultiSigAdmin,
@@ -261,6 +261,16 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
         // an active proposal's expiry, a moment, from 7.0; before it the proposal's detail holds it
         const active = isObject(stateJson) && isObject(stateJson.active) ? stateJson.active : {};
         const expiry = (active.until as number | null | undefined) ?? detail?.expiry;
+        const { params, failures } = proposalParamsOf(call as unknown as CallCodec);
+        // the handler records this as an anomaly, since retrying a block meets it again; a seed
+        // runs once, so it fails rather than start the index without the proposal's calls
+        if (failures.length) {
+          throw new Error(
+            `multisig proposal ${multisigId}/${proposalId} doesn't encode: ${failures.join('; ')}`
+          );
+        }
+        params.expiry = expiry === undefined || expiry === null ? undefined : String(expiry);
+        params.autoClose = detail?.autoClose;
         return [
           MultiSigProposal.create({
             id: `${multisigId}/${proposalId}`,
@@ -271,11 +281,7 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
               MultiSigProposalStatusEnum.Active,
             approvalCount: Number(count?.approvals ?? 0),
             rejectionCount: Number(count?.rejections ?? 0),
-            params: {
-              ...proposalParamsOf((call as unknown as { toHuman(): unknown }).toHuman()),
-              expiry: expiry === undefined || expiry === null ? undefined : String(expiry),
-              autoClose: detail?.autoClose,
-            },
+            params,
             ...created(ctx),
           }),
         ];
