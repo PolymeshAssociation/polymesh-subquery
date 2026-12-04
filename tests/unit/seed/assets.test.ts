@@ -209,11 +209,11 @@ describe('from 7.0', () => {
     });
   });
 
-  // the spec as the handler keeps it: its JSON, the text as hex
+  // the spec as the handler keeps it: its canonical encoding, the text as text
   it('seeds the global metadata keys with their specs', () => {
     expect(rows('GlobalMetadataKey')['2']).toMatchObject({ name: 'Rating' });
     expect(JSON.parse(rows('GlobalMetadataKey')['2'].spec as string)).toMatchObject({
-      description: stringToHex('A rating'),
+      description: 'A rating',
     });
   });
 
