@@ -3635,7 +3635,7 @@ global key are `AssetMetadata` rows.
 type GlobalMetadataKey @entity {
   id: ID! # global key id
   name: String! @index(unique: false)
-  "JSON of the metadata spec (url / description / typeDef), as last registered or updated"
+  "The metadata spec as last registered or updated: JSON text of `{ url, description, typeDef }`, encoded as described on `ArgumentsJson`, so text is text, not hex"
   spec: String
   createdEvent: Event!
   updatedEvent: Event!
