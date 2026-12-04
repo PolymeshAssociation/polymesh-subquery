@@ -74,9 +74,16 @@ export const canonicalPermissions = (permissions: Subset): Subset =>
 
 /**
  * An authorization's payload as the index stores it: a key's `Permissions` with its extrinsic
- * permissions in the index's form; any other payload as the chain gives it.
+ * permissions in the index's form; a relayer subsidy's POLYX limit as a decimal string, where the
+ * chain's JSON gives a number or, past 52 bits, hex; any other payload as the chain gives it.
  */
-export const authorizationData = (type: string, payload: unknown): unknown =>
-  PERMISSION_AUTHORIZATIONS.has(type) && payload && typeof payload === 'object'
-    ? canonicalPermissions(payload as Subset)
-    : payload;
+export const authorizationData = (type: string, payload: unknown): unknown => {
+  if (PERMISSION_AUTHORIZATIONS.has(type) && payload && typeof payload === 'object') {
+    return canonicalPermissions(payload as Subset);
+  }
+  if (type === 'AddRelayerPayingKey' && Array.isArray(payload) && payload.length === 3) {
+    const [userKey, payingKey, polyxLimit] = payload as [unknown, unknown, number | string];
+    return [userKey, payingKey, BigInt(polyxLimit).toString()];
+  }
+  return payload;
+};

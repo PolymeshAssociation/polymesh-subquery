@@ -129,4 +129,15 @@ describe("an authorization's data (authorizationData)", () => {
     expect(authorizationData('TransferAssetOwnership', '0x1234')).toBe('0x1234');
     expect(authorizationData('BecomeAgent', [{ extrinsic }])).toEqual([{ extrinsic }]);
   });
+
+  it("writes a relayer subsidy's POLYX limit as a decimal string, whatever its size", () => {
+    expect(authorizationData('AddRelayerPayingKey', ['5User', '5Payer', 100000000000])).toEqual([
+      '5User',
+      '5Payer',
+      '100000000000',
+    ]);
+    expect(
+      authorizationData('AddRelayerPayingKey', ['5User', '5Payer', '0x002386f26fc10000'])
+    ).toEqual(['5User', '5Payer', '10000000000000000']);
+  });
 });

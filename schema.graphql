@@ -2300,6 +2300,7 @@ type BridgeEvent @entity {
   id: ID!
   identity: Identity!
   recipient: Account!
+  "POLYX received, in its smallest unit (1 POLYX is 1,000,000), as every other POLYX amount is"
   amount: BigInt!
   txHash: String! @index(unique: false)
   createdEvent: Event!
