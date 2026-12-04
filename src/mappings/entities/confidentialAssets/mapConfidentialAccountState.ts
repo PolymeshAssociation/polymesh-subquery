@@ -1,11 +1,13 @@
 import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import {
+  AnomalyKind,
   ConfidentialAccountStateUpdate,
   ConfidentialAccountStateUpdateKind,
   ConfidentialCurveTreeEnum,
 } from '../../../types';
 import { getBigIntValue, getNumberValue, getTextValue, padNumericId } from '../../../utils';
+import { recordAnomaly } from '../../../utils/anomaly';
 import { blockEvents } from '../../../utils/blockEvents';
 import { fieldOf, memberOf, textOf } from '../../../utils/codec';
 import { EnumContext, extractArgs, toEnum } from '../common';
@@ -69,6 +71,15 @@ export const nullifierPrefixOf = (nullifier: string): number =>
   Number.parseInt(nullifier.slice(2, 6), 16);
 
 /**
+ * Whether an action of `kind` must spend a nullifier: every known one but a registration, which
+ * starts the account state. An unknown one may not, as an unfreeze follows a freeze that already
+ * burnt the account's last nullifier.
+ */
+const spendsNullifier = (kind: ConfidentialAccountStateUpdateKind): boolean =>
+  kind !== ConfidentialAccountStateUpdateKind.AccountAssetRegistration &&
+  kind !== ConfidentialAccountStateUpdateKind.Unknown;
+
+/**
  * `AccountStateUpdated` (from 8.2.1): the action that produced an account tree leaf. The chain
  * emits it right after `AccountStateLeafInserted` for the same leaf, so the leaf row exists; and,
  * in a registration or a mint, before `AccountAssetRegistered` or `AssetMinted`. A settlement's
@@ -78,15 +89,28 @@ export const nullifierPrefixOf = (nullifier: string): number =>
 export const handleConfidentialAccountStateUpdated = async (
   event: SubstrateEvent
 ): Promise<void> => {
-  const { params, blockEventId } = extractArgs(event);
+  const { params, blockEventId, block, eventIdx, moduleId, eventId } = extractArgs(event);
 
   const [rawLeafIndex, , rawAction] = params;
 
   const leafIndex = getTextValue(rawLeafIndex);
   const { kind, nullifier, legId, accountId, assetId, amount, counter } = accountStateActionOf(
     rawAction,
-    { enumName: 'ConfidentialAccountStateUpdateKind', block: event.block, eventIdx: event.idx }
+    { enumName: 'ConfidentialAccountStateUpdateKind', block, eventIdx }
   );
+
+  // recovery walks from one nullifier to the next, so a known action that lost its nullifier would
+  // strand a client at this update
+  if (nullifier === undefined && spendsNullifier(kind)) {
+    await recordAnomaly({
+      kind: AnomalyKind.UnreadableValue,
+      detail: `AccountStateUpdated ${kind} of account leaf ${leafIndex} has no nullifier; stored without one`,
+      block,
+      eventIdx,
+      moduleId,
+      eventId,
+    });
+  }
 
   await ConfidentialAccountStateUpdate.create({
     id: padNumericId(leafIndex),

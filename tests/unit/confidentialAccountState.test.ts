@@ -243,6 +243,14 @@ describe('the updates recorded on testnet', () => {
       receiver.legId
     );
   });
+
+  it('records no anomaly for any of them', async () => {
+    for (const { block } of recorded.blocks) {
+      await replay(block, recordedBlock(block));
+    }
+
+    expect(db.IndexerAnomaly).toBeUndefined();
+  });
 });
 
 describe('the variants testnet has not emitted yet', () => {
@@ -276,6 +284,34 @@ describe('the variants testnet has not emitted yet', () => {
       createdEventId: eventId(100, 1),
     });
   });
+
+  it.each(['SenderAffirmation', 'AssetMinting'])(
+    'reports %s with no nullifier, and still stores it',
+    async kind => {
+      // as a later runtime that renamed the field would decode it
+      const action = registry.createType(
+        JSON.stringify({ _enum: { [kind]: { spentNullifier: '[u8;32]' } } }) as never,
+        { [kind]: { spentNullifier: NULLIFIER } }
+      );
+      await replay(100, [
+        record(1, 'AccountStateUpdated', [
+          registry.createType('u64', 9),
+          registry.createType('[u8;32]', bytes32('01')),
+          action,
+        ]),
+      ]);
+
+      expect(db.ConfidentialAccountStateUpdate[padId('9')]).toMatchObject({ kind });
+      expect(db.ConfidentialAccountStateUpdate[padId('9')].nullifier).toBeUndefined();
+      expect(Object.values(db.IndexerAnomaly)).toEqual([
+        expect.objectContaining({
+          kind: 'UnreadableValue',
+          eventId: 'AccountStateUpdated',
+          detail: `AccountStateUpdated ${kind} of account leaf 9 has no nullifier; stored without one`,
+        }),
+      ]);
+    }
+  );
 
   it('keeps a mint amount past the range of a JSON number', async () => {
     await replay(100, [
@@ -347,7 +383,7 @@ describe('an action this indexer does not know yet', () => {
     ]);
   });
 
-  it('is stored as Unknown even when it carries no fields', async () => {
+  it('is stored as Unknown even when it carries no fields, and its missing nullifier is no anomaly', async () => {
     await replay(300, [laterUpdate(21, 'SomethingBare')]);
 
     expect(db.ConfidentialAccountStateUpdate[padId('21')]).toEqual({
@@ -356,6 +392,8 @@ describe('an action this indexer does not know yet', () => {
       leafId: 'Account/21',
       createdEventId: eventId(300, 0),
     });
+    // only the unknown variant itself is reported
+    expect(Object.values(db.IndexerAnomaly).map(({ kind }) => kind)).toEqual(['UnknownEnumValue']);
   });
 });
 
