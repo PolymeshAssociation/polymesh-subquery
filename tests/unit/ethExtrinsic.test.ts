@@ -139,16 +139,28 @@ describe('resolveEthTransact', () => {
           {
             section: 'revive',
             method: 'EthExtrinsicRevert',
-            data: [{ toHuman: () => ({ Module: { index: '80', error: '0x0c000000' } }) }],
+            data: [
+              {
+                toString: () => JSON.stringify({ module: { index: 80, error: '0x0c000000' } }),
+                registry: {
+                  findMetaError: () => ({
+                    section: 'revive',
+                    name: 'ContractReverted',
+                    docs: ['The contract reverted.'],
+                  }),
+                },
+              },
+            ],
           },
         ],
       })
     );
 
     expect(resolved.reverted).toBe(true);
-    expect(resolved.revertReason).toEqual(
-      JSON.stringify({ Module: { index: '80', error: '0x0c000000' } })
-    );
+    expect(resolved.revertReason).toEqual({
+      errorType: 'revive.ContractReverted',
+      details: 'The contract reverted.',
+    });
   });
 
   it('should memoize per extrinsic and evict when the block changes', () => {

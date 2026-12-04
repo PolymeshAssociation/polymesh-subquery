@@ -1,9 +1,9 @@
 import { ethereumEncode } from '@polkadot/util-crypto';
 import { SubstrateExtrinsic } from '@subql/types';
 import { CanonicalValue, callArgs } from '../mappings/args/encode';
-import { EvmCallKindEnum } from '../types';
+import { ErrorJson, EvmCallKindEnum } from '../types';
 import { codecBytes } from './bytes';
-import { camelToSnakeCase } from './common';
+import { camelToSnakeCase, getErrorDetails } from './common';
 import { RUNTIME_PALLETS_ADDR, ss58FromEthAddress } from './eth';
 import { DecodedEthTx, decodeEthTransaction, ethTxHash, recoverEthSender } from './ethTransaction';
 
@@ -21,7 +21,7 @@ export interface ResolvedEthTransact {
   callId: string;
   args: Record<string, CanonicalValue>;
   reverted: boolean;
-  revertReason?: string;
+  revertReason?: ErrorJson;
   /** address of the deployed contract, taken from `revive.Instantiated` */
   contractAddress?: string;
 }
@@ -106,7 +106,7 @@ const extractOutcome = (
   extrinsic: SubstrateExtrinsic
 ): Pick<ResolvedEthTransact, 'reverted' | 'revertReason' | 'contractAddress'> => {
   let reverted = false;
-  let revertReason: string;
+  let revertReason: ErrorJson | undefined;
   let contractAddress: string;
 
   extrinsic.events.forEach(({ event }) => {
@@ -115,7 +115,7 @@ const extractOutcome = (
     }
     if (event.method === 'EthExtrinsicRevert') {
       reverted = true;
-      revertReason = JSON.stringify(event.data[0]?.toHuman());
+      revertReason = getErrorDetails(event.data[0]);
     }
     if (event.method === 'Instantiated') {
       /**
