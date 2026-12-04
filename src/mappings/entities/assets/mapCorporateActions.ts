@@ -1,7 +1,14 @@
 import { SubstrateEvent } from '@subql/types';
 import { CorporateAction, Distribution, DistributionPayment } from '../../../types';
-import { getBigIntValue, getCaIdValue, getDistributionValue, getTextValue } from '../../../utils';
-import { extractArgs, getOrAnomaly } from '../common';
+import { V5 } from '../../../decode';
+import {
+  getBigIntValue,
+  getCaIdValue,
+  getDistributionValue,
+  getTextValue,
+  specVersionOf,
+} from '../../../utils';
+import { extractArgs, getAssetOrAnomaly, getOrAnomaly } from '../common';
 
 export const handleDistributionCreated = async (event: SubstrateEvent): Promise<void> => {
   const { params, block, blockEventId } = extractArgs(event);
@@ -48,6 +55,33 @@ export const handleDistributionRemoved = async (event: SubstrateEvent): Promise<
   await Distribution.remove(`${assetId}/${localId}`);
 };
 
+const PERMILL = BigInt(1_000_000);
+
+/**
+ * The tax withheld from a benefit, as the runtime computes `tax * benefit` for a `Permill`: to the
+ * nearest unit, with a half rounded down.
+ */
+export const withheldTax = (benefit: bigint, tax: bigint): bigint => {
+  const product = benefit * tax;
+  const whole = product / PERMILL;
+  return (product % PERMILL) * BigInt(2) > PERMILL ? whole + BigInt(1) : whole;
+};
+
+const ONE_UNIT = BigInt(1_000_000);
+
+/**
+ * What the target receives of a benefit, as the runtime pays it: the benefit less the tax withheld,
+ * rounded down to a whole unit where the currency is indivisible.
+ */
+export const receivedBenefit = (
+  benefit: bigint,
+  taxAmount: bigint,
+  wholeUnits: boolean
+): bigint => {
+  const gain = benefit - taxAmount;
+  return wholeUnits ? (gain / ONE_UNIT) * ONE_UNIT : gain;
+};
+
 export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void> => {
   const { params, block, blockEventId } = extractArgs(event);
   const [, rawClaimantDid, rawCaId, , rawAmount, rawTax] = params;
@@ -71,7 +105,12 @@ export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void>
     return;
   }
 
-  const taxAmount = BigInt((amount * tax) / BigInt(1000000));
+  const taxAmount = withheldTax(amount, tax);
+  // from 5.0 the runtime pays an indivisible currency in whole units
+  const currency =
+    specVersionOf(block) >= V5
+      ? await getAssetOrAnomaly(distribution.currencyId, { block, eventIdx: event.idx })
+      : undefined;
   distribution.taxes += taxAmount;
   // the chain lowers what remains by the whole benefit; the tax withheld stays with the payer
   distribution.remaining -= amount;
@@ -83,7 +122,7 @@ export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void>
     targetId,
     amount,
     tax,
-    amountAfterTax: amount - taxAmount,
+    amountAfterTax: receivedBenefit(amount, taxAmount, currency?.isDivisible === false),
     reclaimed: false,
     createdEventId: blockEventId,
   });
