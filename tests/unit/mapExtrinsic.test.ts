@@ -167,7 +167,14 @@ describe('createExtrinsic', () => {
           {
             section: 'revive',
             method: 'EthExtrinsicRevert',
-            data: [{ toHuman: () => ({ Module: { index: '26', error: '0x01000000' } }) }],
+            data: [
+              {
+                toString: () => JSON.stringify({ module: { index: 26, error: '0x01000000' } }),
+                registry: {
+                  findMetaError: () => ({ section: 'revive', name: 'ContractReverted', docs: [] }),
+                },
+              },
+            ],
           },
         ],
       })

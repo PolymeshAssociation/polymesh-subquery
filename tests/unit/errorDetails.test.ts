@@ -1,5 +1,12 @@
 import { Codec, Registry } from '@polkadot/types/types';
 import { getErrorDetails } from '../../src/utils/common';
+import { fakeChain } from './seed/fakeChain';
+
+// a fake chain installs its own `store` and `api`; only its registry is wanted here
+const globals = globalThis as { store?: unknown; api?: unknown };
+const { store: mockedStore, api: mockedApi } = globals;
+const v8 = fakeChain(8_002_010);
+Object.assign(globals, { store: mockedStore, api: mockedApi });
 
 /** a registry whose error table names settlement error `0x22` `name` */
 const registryNaming = (name: string) =>
@@ -36,5 +43,26 @@ describe('getErrorDetails', () => {
       errorType: 'settlement.FailedToReleaseLockOrTransferAssets',
       details: 'FailedToReleaseLockOrTransferAssets docs',
     });
+  });
+
+  // testnet's EVM reverts are mostly `NoProviders`, a variant that carries nothing
+  it('names a variant that carries nothing from its bare name', () => {
+    const noProviders = v8.registry.createType('DispatchError', { NoProviders: null });
+
+    expect(getErrorDetails(noProviders)).toEqual({ errorType: 'NoProviders' });
+  });
+
+  it('names a variant that carries nothing from its JSON', () => {
+    const json = v8.registry.createType('DispatchError', { NoProviders: null }).toJSON();
+
+    expect(getErrorDetails({ toString: () => JSON.stringify(json) } as Codec, v8.registry)).toEqual(
+      { errorType: 'NoProviders' }
+    );
+  });
+
+  it('keeps the detail of a variant that carries one', () => {
+    const overflow = v8.registry.createType('DispatchError', { Arithmetic: 'Overflow' });
+
+    expect(getErrorDetails(overflow)).toEqual({ errorType: 'Arithmetic', details: 'Overflow' });
   });
 });

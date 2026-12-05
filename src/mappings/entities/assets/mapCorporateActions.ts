@@ -48,6 +48,18 @@ export const handleDistributionRemoved = async (event: SubstrateEvent): Promise<
   await Distribution.remove(`${assetId}/${localId}`);
 };
 
+const PERMILL = BigInt(1_000_000);
+
+/**
+ * The tax withheld from a benefit, as the runtime computes `tax * benefit` for a `Permill`: to the
+ * nearest unit, with a half rounded down.
+ */
+export const withheldTax = (benefit: bigint, tax: bigint): bigint => {
+  const product = benefit * tax;
+  const whole = product / PERMILL;
+  return (product % PERMILL) * BigInt(2) > PERMILL ? whole + BigInt(1) : whole;
+};
+
 export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void> => {
   const { params, block, blockEventId } = extractArgs(event);
   const [, rawClaimantDid, rawCaId, , rawAmount, rawTax] = params;
@@ -71,7 +83,7 @@ export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void>
     return;
   }
 
-  const taxAmount = BigInt((amount * tax) / BigInt(1000000));
+  const taxAmount = withheldTax(amount, tax);
   distribution.taxes += taxAmount;
   // the chain lowers what remains by the whole benefit; the tax withheld stays with the payer
   distribution.remaining -= amount;

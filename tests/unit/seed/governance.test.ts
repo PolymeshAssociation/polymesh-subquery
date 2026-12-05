@@ -196,7 +196,8 @@ describe('from 8.0', () => {
       params: {
         isBatch: false,
         expiry: '1900000000000',
-        proposals: [{ module: 'system', call: 'remark' }],
+        // `0x01` is valid UTF-8 without a NUL, so the canonical encoding stores it as text
+        proposals: [{ module: 'system', call: 'remark', args: { remark: '\u0001' } }],
       },
     });
   });

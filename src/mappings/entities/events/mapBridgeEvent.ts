@@ -17,7 +17,7 @@ export async function handleBridgeEvent(event: SubstrateEvent): Promise<void> {
     identityId: getTextValue(rawDid),
     // the payload may render the key as hex; Account rows are keyed by SS58 address
     recipientId: getAccountKey(recipient, api.registry.chainSS58),
-    amount: BigInt(amount) / BigInt(1000000),
+    amount: BigInt(amount),
     txHash: extractString(rest, 'tx_hash'),
     createdEventId: blockEventId,
   }).save();
