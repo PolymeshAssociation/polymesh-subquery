@@ -4024,6 +4024,8 @@ type MultiSigProposal @entity {
   null or later than now. UTC, serialised with no timezone marker — parse as UTC
   """
   expiresAt: Date
+  "Why its execution failed, as the dispatch error's `section.Name` and its docs, as `failureReason` is elsewhere; null unless `Failed`, and before 7.0, whose event carried no error"
+  failureReason: ErrorJson
   votes: [MultiSigProposalVote]! @derivedFrom(field: "proposal")
   updatedEvent: Event!
   extrinsic: Extrinsic
