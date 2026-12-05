@@ -206,6 +206,13 @@ describe('from 8.0', () => {
     });
   });
 
+  it('seeds when a proposal expires, and none for one that never does', () => {
+    expect(rows('MultiSigProposal')[`${MS}/2`].expiresAt).toBe(
+      new Date(1_900_000_000_000).toISOString()
+    );
+    expect(rows('MultiSigProposal')[`${MS}/0`].expiresAt).toBeUndefined();
+  });
+
   it('seeds a proposal at or below the last invalid one as invalidated', () => {
     expect(rows('MultiSigProposal')[`${MS}/0`].status).toBe('Invalidated');
     expect(rows('MultiSigProposal')[`${MS}/2`].status).toBe('Active');

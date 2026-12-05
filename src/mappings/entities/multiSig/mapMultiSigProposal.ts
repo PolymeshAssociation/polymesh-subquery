@@ -24,6 +24,7 @@ import {
   argOf,
   bridgeTxParams,
   CallCodec,
+  expiresAt,
   findCalls,
   joinIdentityParams,
   ProposalParams,
@@ -169,8 +170,13 @@ export const handleMultiSigProposalAdded = async (event: SubstrateEvent): Promis
   const creatorAccount = extrinsic?.extrinsic.signer?.toString();
 
   const { params, failures } = readProposalParams(event, multisigId);
+  const expires = expiresAt(params);
+  const expiryFailure =
+    params.expiry !== undefined && !expires
+      ? [`its expiry ${params.expiry} is past the latest date, so expiresAt is left empty`]
+      : [];
   await Promise.all(
-    failures.map(failure =>
+    [...failures, ...expiryFailure].map(failure =>
       recordAnomaly({
         kind: AnomalyKind.UnreadableValue,
         detail: `ProposalAdded ${multisigId}/${proposalId}: ${failure}`,
@@ -189,6 +195,7 @@ export const handleMultiSigProposalAdded = async (event: SubstrateEvent): Promis
     approvalCount: 0,
     rejectionCount: 0,
     params,
+    expiresAt: expires,
     status: MultiSigProposalStatusEnum.Active,
     createdEventId: blockEventId,
     updatedEventId: blockEventId,

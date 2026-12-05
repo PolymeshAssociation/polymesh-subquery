@@ -197,3 +197,13 @@ export const proposedBridgeTxs = (root: unknown): Codec[] =>
       return [...((argOf(call, 'bridgeTxs') as unknown as Codec[] | undefined) ?? [])];
     }
   );
+
+/** The latest moment a `Date` holds, in Unix milliseconds */
+const LATEST_DATE_MS = BigInt(8_640_000_000_000_000);
+
+/**
+ * When the proposal expires, from its `expiry` in Unix milliseconds. None for an expiry past the
+ * latest moment a `Date` holds: the runtime bounds an expiry only from below.
+ */
+export const expiresAt = ({ expiry }: { expiry?: string }): Date | undefined =>
+  expiry === undefined || BigInt(expiry) > LATEST_DATE_MS ? undefined : new Date(Number(expiry));

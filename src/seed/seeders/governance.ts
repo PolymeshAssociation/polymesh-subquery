@@ -1,5 +1,9 @@
 import { Codec } from '@polkadot/types/types';
-import { CallCodec, proposalParamsOf } from '../../mappings/entities/multiSig/proposalParams';
+import {
+  CallCodec,
+  expiresAt,
+  proposalParamsOf,
+} from '../../mappings/entities/multiSig/proposalParams';
 import {
   MultiSig,
   MultiSigAdmin,
@@ -295,6 +299,7 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
             approvalCount: Number(count?.approvals ?? 0),
             rejectionCount: Number(count?.rejections ?? 0),
             params,
+            expiresAt: expiresAt(params),
             ...created(ctx),
           }),
         ];
