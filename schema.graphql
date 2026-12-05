@@ -3990,7 +3990,7 @@ type SingleProposal @jsonField {
 What a multisig proposal dispatches, read from the call that proposed it or, for a proposal the
 index was seeded with, from chain storage
 """
-type MultiSigProposalParams @jsonField {
+type MultiSigProposalParams @jsonField(indexed: false) {
   "Proposed by the bridge: `proposals` is the one `bridge.handle_bridge_tx` the bridge proposed"
   isBridge: Boolean!
   "The proposal is a `utility` batch, and `proposals` holds the calls it dispatches"
