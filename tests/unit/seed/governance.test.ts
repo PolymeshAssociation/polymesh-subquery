@@ -70,6 +70,10 @@ describe('from 8.0', () => {
     chain.put('multiSig.proposalStates', [MS, 2], { Active: { until: 1_900_000_000_000 } });
     chain.put('multiSig.proposalVoteCounts', [MS, 2], { approvals: 1, rejections: 0 });
     chain.put('multiSig.votes', [[MS, 2], SIGNER], true);
+    // a proposal a change to the multisig invalidated, which the chain holds until it is pruned
+    chain.put('multiSig.proposals', [MS, 0], remark);
+    chain.put('multiSig.proposalStates', [MS, 0], { Active: { until: null } });
+    chain.put('multiSig.lastInvalidProposal', [MS], 0);
     // a vote on a proposal the chain pruned, which it leaves behind
     chain.put('multiSig.votes', [[MS, 1], SIGNER], true);
 
@@ -200,6 +204,11 @@ describe('from 8.0', () => {
         proposals: [{ module: 'system', call: 'remark', args: { remark: '\u0001' } }],
       },
     });
+  });
+
+  it('seeds a proposal at or below the last invalid one as invalidated', () => {
+    expect(rows('MultiSigProposal')[`${MS}/0`].status).toBe('Invalidated');
+    expect(rows('MultiSigProposal')[`${MS}/2`].status).toBe('Active');
   });
 
   it('seeds a vote only on a proposal the chain still holds', () => {

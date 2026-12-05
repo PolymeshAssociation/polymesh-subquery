@@ -225,16 +225,21 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
     'multiSig.proposalStates',
     'multiSig.proposalVoteCounts',
     'multiSig.proposalDetail',
+    'multiSig.lastInvalidProposal',
   ],
   // 5.x's detail is the same record under its pallet's type names
   oldShapes: { 'multiSig.proposalDetail': [5000002] },
   accounts: ['creatorAccountId'],
   terminal: ({ status }) => status !== MultiSigProposalStatusEnum.Active,
   async *rows(snap, ctx) {
-    const [states, counts, details] = await Promise.all([
+    const [states, counts, details, lastInvalid] = await Promise.all([
       snap.map('multiSig.proposalStates'),
       snap.map('multiSig.proposalVoteCounts'),
       snap.map('multiSig.proposalDetail'),
+      // from 7.0 a change to a multisig invalidates every proposal up to this one
+      snap.has('multiSig.lastInvalidProposal')
+        ? snap.map('multiSig.lastInvalidProposal')
+        : new Map<string, never>(),
     ]);
     for await (const page of snap.pages('multiSig.proposals')) {
       yield page.flatMap(({ args, value: call }) => {
@@ -270,14 +275,20 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
         }
         params.expiry = expiry === undefined || expiry === null ? undefined : String(expiry);
         params.autoClose = detail?.autoClose;
+        const status =
+          PROPOSAL_STATUS[variantOf(stateJson ?? detail?.status)] ??
+          MultiSigProposalStatusEnum.Active;
+        const invalidUpTo = lastInvalid.get(multisigId)?.value?.toJSON();
+        const invalidated =
+          status === MultiSigProposalStatusEnum.Active &&
+          invalidUpTo !== undefined &&
+          proposalId <= Number(invalidUpTo);
         return [
           MultiSigProposal.create({
             id: `${multisigId}/${proposalId}`,
             multisigId,
             proposalId,
-            status:
-              PROPOSAL_STATUS[variantOf(stateJson ?? detail?.status)] ??
-              MultiSigProposalStatusEnum.Active,
+            status: invalidated ? MultiSigProposalStatusEnum.Invalidated : status,
             approvalCount: Number(count?.approvals ?? 0),
             rejectionCount: Number(count?.rejections ?? 0),
             params,
