@@ -246,6 +246,9 @@
   "multiSig.keyToMultiSig": [
     "[[\"AccountId\"],\"AccountId\",[\"Twox64Concat\"]]"
   ],
+  "multiSig.lastInvalidProposal": [
+    "[[\"AccountId32\"],\"u64\",[\"Identity\"]]"
+  ],
   "multiSig.multiSigSigners": [
     "[[\"AccountId\",\"Signatory\"],\"Signatory\",[\"Identity\",\"Twox64Concat\"]]",
     "[[\"AccountId32\",\"AccountId32\"],\"bool\",[\"Identity\",\"Twox64Concat\"]]",

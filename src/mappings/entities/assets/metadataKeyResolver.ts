@@ -16,29 +16,19 @@
  * the caller records an anomaly. A missing key is recoverable; a wrong one is not.
  */
 import { SubstrateEvent } from '@subql/types';
-import { CallIdEnum, MetadataScope, MultiSigProposal } from '../../../types';
+import { CallIdEnum, MetadataScope, MultiSigProposal, SingleProposal } from '../../../types';
 import { blockEvents } from '../../../utils/blockEvents';
+import { UTILITY_BATCHES } from '../../../utils/calls';
 
 export type MetadataKey = { scope: MetadataScope; keyId: string };
 
 /**
- * `{ Local: n } | { Global: n }` from any of the shapes this module sees.
- *
- * `toHuman()` formats a `u64` with thousands separators ("1,234") while `toJSON()` does not, and
- * the multisig path is stored via `toHuman()`. Strip them so the same key id round-trips to the
- * same `AssetMetadata` row whichever path resolved it.
+ * `{ Local: n } | { Global: n }`: a key's `toJSON()`, or its canonical encoding as a multisig
+ * proposal stores it, whose variant is capitalised and whose id is a decimal string.
  */
 export const parseMetadataKey = (raw: unknown): MetadataKey | undefined => {
-  let obj = raw;
-  if (typeof obj === 'string') {
-    try {
-      obj = JSON.parse(obj);
-    } catch {
-      return undefined;
-    }
-  }
-  const rec = obj as Record<string, number | string> | null;
-  const keyId = (id: number | string): string => `${id}`.replace(/,/g, '');
+  const rec = raw as Record<string, number | string> | null;
+  const keyId = (id: number | string): string => `${id}`;
   if (rec && ('local' in rec || 'Local' in rec)) {
     return { scope: MetadataScope.Local, keyId: keyId(rec.local ?? rec.Local) };
   }
@@ -49,8 +39,8 @@ export const parseMetadataKey = (raw: unknown): MetadataKey | undefined => {
 };
 
 /**
- * Normalises an asset id for comparison — the same asset reaches here as hex or as a `toHuman`
- * string. Two absent ids are not "the same asset": nothing was compared, so nothing matched.
+ * Compares asset ids as hex, whatever their case. Two absent ids are not "the same asset": nothing
+ * was compared, so nothing matched.
  */
 const sameAsset = (a?: string, b?: string): boolean =>
   a === undefined || b === undefined ? false : a.toLowerCase() === b.toLowerCase();
@@ -66,15 +56,6 @@ export type CallNode =
   | { kind: 'wrap'; closer?: string; call: CallNode }
   | { kind: 'multisig'; call?: CallNode }
   | { kind: 'leaf' };
-
-const BATCH_METHODS = new Set([
-  'batch',
-  'batchAll',
-  'batchAtomic',
-  'batchOptimistic',
-  'forceBatch',
-  'batchOld',
-]);
 
 const MULTISIG_CREATE = new Set([
   'createProposal',
@@ -92,14 +73,13 @@ type RawCall = {
   method?: string;
   args?: unknown[];
   argsDef?: Record<string, unknown>;
-  toHuman?: () => unknown;
 };
 
 /**
  * A named argument, by metadata name where available and by position otherwise.
  *
- * `argsDef` is absent on a hand-built call (tests, and the `toHuman` shapes stored on a proposal),
- * so every caller supplies the positional index the runtime has always used for that argument.
+ * `argsDef` is absent on a hand-built call in tests, so every caller supplies the positional index
+ * the runtime has always used for that argument.
  */
 const argOf = (call: RawCall, name: string, index: number): unknown => {
   const names = call.argsDef ? Object.keys(call.argsDef) : undefined;
@@ -124,7 +104,7 @@ const asText = (value: unknown): string | undefined => {
 /**
  * An asset id as hex. Asset ids are only ever compared against each other here — a call's arg
  * against an event's payload — so the encoding only has to agree on both sides, and hex is what
- * a real codec and a stored `toHuman()` arg both give.
+ * a real codec and a proposal's stored arg both give.
  */
 const asHex = (value: unknown): string | undefined => {
   if (value === undefined || value === null) {
@@ -141,21 +121,19 @@ const asJson = (value: unknown): unknown => {
 
 const SET_METADATA_CALLS = new Set(['setAssetMetadata', 'setAssetMetadataDetails']);
 
-/** One `SingleProposal` as `MultiSigProposal.params` stores it — `toHuman()` args, snake_case. */
-const proposalCallNode = (proposal: { call: string; args: string }): CallNode => {
+/** One `SingleProposal` as `MultiSigProposal.params` stores it: canonical args, snake_case call. */
+const proposalCallNode = (proposal: SingleProposal): CallNode => {
   if (
     proposal.call === CallIdEnum.set_asset_metadata ||
     proposal.call === CallIdEnum.set_asset_metadata_details
   ) {
-    let args: Record<string, unknown> = {};
-    try {
-      args = JSON.parse(proposal.args) as Record<string, unknown>;
-    } catch {
+    const args = proposal.args as Record<string, unknown> | undefined;
+    if (!args) {
       return { kind: 'leaf' };
     }
     return {
       kind: 'set',
-      asset: typeof args.asset_id === 'string' ? args.asset_id : undefined,
+      asset: typeof args.assetId === 'string' ? args.assetId : undefined,
       key: parseMetadataKey(args.key),
     };
   }
@@ -209,7 +187,7 @@ const assetCallNode = (call: RawCall, method: string): CallNode | undefined => {
  * their own — `with_weight(call, weight)` puts it first, `as_derivative(index, call)` second.
  */
 const utilityCallNode = async (call: RawCall, method: string): Promise<CallNode | undefined> => {
-  if (BATCH_METHODS.has(method)) {
+  if (UTILITY_BATCHES.has(method)) {
     const calls = (argOf(call, 'calls', 0) as RawCall[] | undefined) ?? [];
 
     return { kind: 'batch', calls: await Promise.all(calls.map(toCallNode)) };

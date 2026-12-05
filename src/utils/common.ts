@@ -279,7 +279,12 @@ export const getStringArrayValue = (item: Codec): string[] => {
  * the other runtime's metadata, while the event itself was decoded at its own block's runtime.
  */
 export const getErrorDetails = (item: Codec, registry: Registry = item.registry): ErrorJson => {
-  const dispatchError = JSON.parse(item.toString());
+  const text = item.toString();
+  // a variant that carries nothing, such as `NoProviders`, prints as its bare name, not JSON
+  if (!text.startsWith('{')) {
+    return { errorType: capitalizeFirstLetter(text) };
+  }
+  const dispatchError = JSON.parse(text);
 
   if ('module' in dispatchError) {
     const { index, error } = dispatchError.module;
@@ -295,10 +300,10 @@ export const getErrorDetails = (item: Codec, registry: Registry = item.registry)
 
   const errorType = Object.keys(dispatchError)[0];
 
-  let details: string;
+  let details: string | undefined;
   if (typeof dispatchError[errorType] === 'string') {
     details = dispatchError[errorType];
-  } else {
+  } else if (dispatchError[errorType] !== null) {
     details = Object.keys(dispatchError[errorType])[0];
   }
 

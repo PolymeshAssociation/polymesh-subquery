@@ -5,6 +5,7 @@
 import {
   handleBenefitClaimed,
   handleReclaimed,
+  withheldTax,
 } from '../../src/mappings/entities/assets/mapCorporateActions';
 import { codec, MockDb, mockStore, tupleEvent } from './helpers';
 
@@ -35,6 +36,22 @@ describe("a distribution's remaining amount", () => {
     expect(db.Distribution[ID]).toMatchObject({ remaining: BigInt(700), taxes: BigInt(30) });
   });
 
+  it('accrues the tax the runtime withholds, rounded to the nearest unit', async () => {
+    await handleBenefitClaimed(
+      tupleEvent({
+        section: 'capitalDistribution',
+        method: 'BenefitClaimed',
+        data: [codec(TEST_DID), codec(TEST_DID), CA_ID, codec({}), codec(3), codec(900000)],
+      })
+    );
+
+    expect(db.Distribution[ID]).toMatchObject({ remaining: BigInt(997), taxes: BigInt(3) });
+    expect(Object.values(db.DistributionPayment)[0]).toMatchObject({
+      tax: BigInt(900000),
+      amountAfterTax: BigInt(0),
+    });
+  });
+
   it('is nothing once the rest is reclaimed', async () => {
     await handleReclaimed(
       tupleEvent({
@@ -45,5 +62,17 @@ describe("a distribution's remaining amount", () => {
     );
 
     expect(db.Distribution[ID]).toMatchObject({ remaining: BigInt(0) });
+  });
+});
+
+describe('the tax withheld from a benefit', () => {
+  it.each([
+    [3, 900000, 3], // 2.7 rounds up
+    [5, 700000, 3], // 3.5: a half rounds down
+    [7, 300000, 2], // 2.1 rounds down
+    [1000, 100000, 100], // exact
+    ['123456789012345678901', 150000, '18518518351851851835'], // 18518518351851851835.15
+  ])('of %s at %s parts per million is %s', (benefit, tax, expected) => {
+    expect(withheldTax(BigInt(benefit), BigInt(tax))).toBe(BigInt(expected));
   });
 });

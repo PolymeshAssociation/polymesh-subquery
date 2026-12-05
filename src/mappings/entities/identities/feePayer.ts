@@ -2,6 +2,7 @@ import { SubstrateBlock, SubstrateExtrinsic } from '@subql/types';
 import { AnomalyKind, Authorization, Identity } from '../../../types';
 import { padNumericId } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
+import { BRIDGE_PROPOSALS } from '../../../utils/calls';
 import { storageAtParent, UndecodableStateError } from '../../../utils/storageAtParent';
 
 /**
@@ -36,9 +37,6 @@ const MULTISIG_PAYS = new Set([
   'multisig.approveaskey',
   'multisig.rejectaskey',
 ]);
-
-/** Calls paid as a call on the bridge's controller multisig. */
-const BRIDGE_PAYS = new Set(['bridge.proposebridgetx', 'bridge.batchproposebridgetx']);
 
 /**
  * A field by name, whatever casing or leading underscore the runtime's metadata gave it. Call
@@ -104,7 +102,8 @@ export const resolveFeePayer = async (extrinsic: SubstrateExtrinsic): Promise<st
     call in AUTH_ISSUER_PAYS ||
     call === 'identity.removeauthorization' ||
     MULTISIG_PAYS.has(call) ||
-    BRIDGE_PAYS.has(call);
+    // paid as a call on the bridge's controller multisig
+    (section === 'bridge' && BRIDGE_PROPOSALS.has(method));
 
   if (!special) {
     return signer;

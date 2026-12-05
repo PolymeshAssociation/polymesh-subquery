@@ -1,21 +1,18 @@
+import { Result } from '@polkadot/types';
 import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import { decodeEvent } from '../../../decode';
 import {
   AnomalyKind,
-  CallIdEnum,
-  ModuleIdEnum,
+  ErrorJson,
   MultiSigProposal,
-  MultiSigProposalParams,
   MultiSigProposalStatusEnum,
   MultiSigProposalVote,
   MultiSigProposalVoteActionEnum,
-  SingleProposal,
 } from '../../../types';
 import {
-  camelToSnakeCase,
-  extractString,
   getBooleanValue,
+  getErrorDetails,
   getFirstKeyFromJson,
   getMultiSigSigner,
   getNumberValue,
@@ -24,39 +21,141 @@ import {
   is7xChain,
 } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
+import { blockEvents, substrateEventAt } from '../../../utils/blockEvents';
 import { extractArgs, getOrAnomaly } from '../common';
+import {
+  argOf,
+  bridgeTxParams,
+  CallCodec,
+  expiresAt,
+  findCalls,
+  joinIdentityParams,
+  ProposalParams,
+  proposalParamsOf,
+  proposedBridgeTxs,
+  unreadableParams,
+} from './proposalParams';
 
-/** One call a proposal dispatches, from its `toHuman()` form */
-const callToProposalParam = (call: any): SingleProposal => ({
-  module: call.section.toLowerCase() as ModuleIdEnum,
-  call: camelToSnakeCase(call.method) as CallIdEnum,
-  args: JSON.stringify(call.args),
-});
+/** `1 proposal`, `2 proposals` */
+const counted = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-/** The calls a proposal dispatches, from its call's `toHuman()` form: a batch's calls, or the one */
-export const proposalParamsOf = (
-  call: any
-): Pick<MultiSigProposalParams, 'isBatch' | 'isBridge' | 'proposals'> =>
-  call?.method?.startsWith('batch')
-    ? // batch, batch_atomic, batch_all, batch_optimistic
-      { isBatch: true, isBridge: false, proposals: call?.args?.calls?.map(callToProposalParam) }
-    : { isBatch: false, isBridge: false, proposals: [callToProposalParam(call)] };
+/** The events of `section.method` this extrinsic raised, decoded, in block order */
+const extrinsicEvents = (
+  event: SubstrateEvent,
+  section: string,
+  method: string
+): { idx: number; args: Record<string, Codec> }[] =>
+  blockEvents(event.block).flatMap((record, idx) =>
+    record?.phase?.isApplyExtrinsic &&
+    record.phase.asApplyExtrinsic.toNumber() === event.extrinsic?.idx &&
+    record.event.section === section &&
+    record.event.method === method
+      ? [{ idx, args: decodeEvent(substrateEventAt(event.block, idx, event.extrinsic)) }]
+      : []
+  );
 
 /**
- * The calls proposing to `multisigId` in a call tree, in `toHuman()` form: the extrinsic's own call,
- * or calls inside a wrapper such as `utility.batch` or `relayer.relay_tx`. A proposal's own call is
- * searched too, as a multisig can be proposed to by another multisig's execution.
+ * The bridge tx a bridge proposal carries. The bridge proposes its txs to its controller multisig
+ * in turn: a tx raises `ProposalAdded` then `ProposalApproved` where its proposal is new, only
+ * `ProposalApproved` where it was proposed already, and neither where it fails, which `TxsHandled`
+ * records. So the tx is the one among those that didn't fail in the position of the approval that
+ * follows this event.
  */
-const proposingCalls = (node: any, multisigId: string): any[] => {
-  if (!node || typeof node !== 'object') {
-    return [];
+const proposedBridgeTx = (
+  event: SubstrateEvent,
+  multisigId: string,
+  txs: Codec[]
+): Codec | string => {
+  const [handled] = extrinsicEvents(event, 'bridge', 'TxsHandled');
+  const statuses = [...((handled?.args.handledTxs as unknown as Codec[][] | undefined) ?? [])];
+  const approvals = extrinsicEvents(event, 'multiSig', 'ProposalApproved').filter(
+    ({ args }) => getTextValue(args.multisig) === multisigId
+  );
+  const succeeded = txs.filter(
+    (_, i) => (statuses[i]?.[2] as { isSuccess?: boolean } | undefined)?.isSuccess
+  );
+  const at = approvals.filter(({ idx }) => idx < event.idx).length;
+
+  if (
+    statuses.length === txs.length &&
+    approvals.length === succeeded.length &&
+    at < succeeded.length
+  ) {
+    return succeeded[at];
   }
-  if (node.section?.toLowerCase() === 'multisig' && node.args?.multisig === multisigId) {
-    if (node.args.proposal) {
-      return [node];
+  const outcome = handled ? `${succeeded.length} handled` : 'no TxsHandled';
+  return `its extrinsic proposes ${counted(
+    txs.length,
+    'bridge tx'
+  )} (${outcome}) and approves ${counted(
+    approvals.length,
+    'proposal'
+  )} of this multisig, so which tx it carries can't be told`;
+};
+
+/**
+ * The proposal's params, read from the call in its extrinsic that proposed it: a `multiSig` call
+ * that carries a proposal for this multisig, or `approve_join_identity` for it, in the extrinsic's
+ * own call or inside a wrapper such as `utility.batch`, `relay_tx` or another multisig's proposal.
+ *
+ * Where several calls propose to it, each is paired with the extrinsic's `ProposalAdded` for the
+ * multisig in the same position. The bridge proposes to its controller multisig from inside the
+ * pallet, one proposal per bridge tx; `proposedBridgeTx` says which tx this proposal is.
+ */
+const readProposalParams = (event: SubstrateEvent, multisigId: string): ProposalParams => {
+  const root = event.extrinsic?.extrinsic.method;
+  const forThisMultisig = (call: CallCodec): boolean =>
+    call.section === 'multiSig' && argOf(call, 'multisig')?.toString() === multisigId;
+
+  // `approve_join_identity` proposes `join_identity` for the multisig it names
+  const proposing = findCalls(
+    root,
+    call =>
+      forThisMultisig(call) && (!!argOf(call, 'proposal') || call.method === 'approveJoinIdentity')
+  );
+  const paramsOfCall = (call: CallCodec): ProposalParams => {
+    const proposal = argOf(call, 'proposal');
+    return proposal
+      ? proposalParamsOf(proposal as CallCodec, {
+          expiry: argOf(call, 'expiry'),
+          autoClose: argOf(call, 'autoClose'),
+        })
+      : joinIdentityParams(call);
+  };
+  if (proposing.length === 1) {
+    return paramsOfCall(proposing[0]);
+  }
+
+  if (proposing.length === 0) {
+    const bridgeTxs = proposedBridgeTxs(root);
+    if (bridgeTxs.length) {
+      const tx = proposedBridgeTx(event, multisigId, bridgeTxs);
+      return typeof tx === 'string' ? unreadableParams(tx, true) : bridgeTxParams(tx);
     }
+    return unreadableParams(
+      "no call in its extrinsic proposes to this multisig, so its params can't be read"
+    );
   }
-  return Object.values(node).flatMap(value => proposingCalls(value, multisigId));
+
+  // Each call adds at most one proposal, none where it approves one already made or fails inside a
+  // batch, so where the counts agree the call in each position added the proposal in that position.
+  const added = extrinsicEvents(event, 'multiSig', 'ProposalAdded').filter(
+    ({ args }) => getTextValue(args.multisig) === multisigId
+  );
+  const at = added.findIndex(({ idx }) => idx === event.idx);
+  if (added.length === proposing.length && at !== -1) {
+    return paramsOfCall(proposing[at]);
+  }
+  return unreadableParams(
+    `${counted(
+      proposing.length,
+      'call'
+    )} in its extrinsic propose to this multisig but it adds ${counted(
+      added.length,
+      'proposal'
+    )}, so which call this is can't be told`
+  );
 };
 
 export const handleMultiSigProposalAdded = async (event: SubstrateEvent): Promise<void> => {
@@ -73,53 +172,17 @@ export const handleMultiSigProposalAdded = async (event: SubstrateEvent): Promis
   const proposalId = getNumberValue(rawProposalId);
   const creatorAccount = extrinsic?.extrinsic.signer?.toString();
 
-  const proposalParams: MultiSigProposalParams = {
-    isBatch: false,
-    isBridge: false,
-  };
-
-  const method = (extrinsic?.extrinsic?.toHuman() as any)?.method;
-  const args = method?.args;
-
-  const underlyingCall = camelToSnakeCase(extrinsic?.extrinsic.method.method || 'default');
-
-  if (underlyingCall === CallIdEnum.approve_join_identity) {
-    /**
-     * in case of `ProposalAdded` being triggered by `approve_join_identity` extrinsic,
-     * there are no proposal args in the extrinsics params, instead only an `auth_id` is present.
-     */
-    proposalParams.proposals = [
-      {
-        module: ModuleIdEnum.multisig,
-        call: CallIdEnum.join_identity,
-        args: JSON.stringify({ authId: extractString(args, 'auth_id') }),
-      },
-    ];
-  } else if (args?.bridge_txs) {
-    // for extrinsic bridge.batch_propose_bridge_tx
-    proposalParams.bridge = args.bridge_txs;
-    proposalParams.isBridge = true;
-    proposalParams.isBatch = true;
-  } else if (args?.bridge_tx) {
-    // for extrinsic bridge.propose_bridge_tx
-    proposalParams.bridge = [args.bridge_tx];
-    proposalParams.isBridge = true;
-  } else {
-    const proposing = proposingCalls(method, multisigId);
-    if (proposing.length === 1) {
-      const { proposal, expiry, auto_close: autoClose } = proposing[0].args;
-      Object.assign(proposalParams, proposalParamsOf(proposal));
-      proposalParams.expiry = expiry;
-      proposalParams.autoClose = autoClose;
-    } else {
-      await recordAnomaly({
+  const { params, failures } = readProposalParams(event, multisigId);
+  await Promise.all(
+    failures.map(failure =>
+      recordAnomaly({
         kind: AnomalyKind.UnreadableValue,
-        detail: `ProposalAdded ${multisigId}/${proposalId}: ${proposing.length} calls in its extrinsic propose to this multisig, so its params can't be read`,
+        detail: `ProposalAdded ${multisigId}/${proposalId}: ${failure}`,
         block,
         eventIdx,
-      });
-    }
-  }
+      })
+    )
+  );
 
   await MultiSigProposal.create({
     id: `${multisigId}/${proposalId}`,
@@ -129,7 +192,8 @@ export const handleMultiSigProposalAdded = async (event: SubstrateEvent): Promis
     creatorAccountId: creatorAccount,
     approvalCount: 0,
     rejectionCount: 0,
-    params: proposalParams,
+    params,
+    expiresAt: expiresAt(params),
     status: MultiSigProposalStatusEnum.Active,
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
@@ -142,7 +206,8 @@ const handleMultiSigProposalStatus = async (
   rawMultiSigAddress: Codec,
   rawProposalId: Codec,
   status: MultiSigProposalStatusEnum,
-  blockEventId: string
+  blockEventId: string,
+  failureReason?: ErrorJson
 ): Promise<void> => {
   const multisigId = getTextValue(rawMultiSigAddress);
   const proposalId = getNumberValue(rawProposalId);
@@ -159,26 +224,20 @@ const handleMultiSigProposalStatus = async (
 
   proposal.status = status;
   proposal.updatedEventId = blockEventId;
+  if (failureReason) {
+    proposal.failureReason = failureReason;
+  }
 
   await proposal.save();
 };
 
 /**
- * From v7 `ProposalApproved` means the proposal reached its threshold. Before v7 the same name was
- * one signer's approving vote, which v7 calls `ProposalApprovalVote`, so it is counted as a vote.
+ * From v7 `ProposalApproved` means the proposal reached its threshold, and `ProposalExecuted`
+ * follows it in the same call, so the execution sets the status. Before v7 the same name was one
+ * signer's approving vote, which v7 calls `ProposalApprovalVote`, so it is counted as a vote.
  */
 export const handleMultiSigProposalApproved = async (event: SubstrateEvent): Promise<void> => {
-  const { block, blockEventId } = extractArgs(event);
-  if (is7xChain(block)) {
-    const { multisig: rawMultiSigAddress, proposalId: rawProposalId } = decodeEvent(event);
-    await handleMultiSigProposalStatus(
-      event,
-      rawMultiSigAddress,
-      rawProposalId,
-      MultiSigProposalStatusEnum.Approved,
-      blockEventId
-    );
-  } else {
+  if (!is7xChain(event.block)) {
     await handleMultiSigVoteApproved(event);
   }
 };
@@ -204,24 +263,25 @@ export const handleMultiSigProposalExecuted = async (event: SubstrateEvent): Pro
     result: rawSuccess,
   } = decodeEvent(event);
 
+  // from v7 the result is the dispatch's own, its error included; before it, only whether it worked
   let success: boolean;
+  let failureReason: ErrorJson | undefined;
   if (is7xChain(block)) {
     success = getFirstKeyFromJson(rawSuccess) === 'ok';
+    if (!success) {
+      failureReason = getErrorDetails((rawSuccess as Result<Codec, Codec>).asErr);
+    }
   } else {
     success = getBooleanValue(rawSuccess);
-  }
-
-  let status = MultiSigProposalStatusEnum.Success;
-  if (!success) {
-    status = MultiSigProposalStatusEnum.Failed;
   }
 
   await handleMultiSigProposalStatus(
     event,
     rawMultiSigAddress,
     rawProposalId,
-    status,
-    blockEventId
+    success ? MultiSigProposalStatusEnum.Success : MultiSigProposalStatusEnum.Failed,
+    blockEventId,
+    failureReason
   );
 };
 
@@ -293,6 +353,33 @@ export const handleMultiSigVoteApproved = async (event: SubstrateEvent): Promise
 
 export const handleMultiSigVoteRejected = async (event: SubstrateEvent): Promise<void> => {
   await handleMultiSigProposalVoteAction(event, MultiSigProposalVoteActionEnum.Rejected);
+};
+
+/**
+ * From v7 adding a signer, removing signers or changing the signatures required invalidates every
+ * proposal the multisig has made so far: the chain refuses votes on them, with no event per
+ * proposal. Handlers run in event order, so a proposal added later in the same batch is created
+ * after this runs and stays active.
+ */
+export const handleMultiSigProposalsInvalidated = async (event: SubstrateEvent): Promise<void> => {
+  const { block, blockEventId } = extractArgs(event);
+  if (!is7xChain(block)) {
+    return;
+  }
+  const multisigId = getTextValue(decodeEvent(event).multisig);
+
+  const active = await getAllByFields<MultiSigProposal>('MultiSigProposal', [
+    ['multisigId', '=', multisigId],
+    ['status', '=', MultiSigProposalStatusEnum.Active],
+  ]);
+
+  if (active.length) {
+    active.forEach(proposal => {
+      proposal.status = MultiSigProposalStatusEnum.Invalidated;
+      proposal.updatedEventId = blockEventId;
+    });
+    await store.bulkUpdate('MultiSigProposal', active);
+  }
 };
 
 /**

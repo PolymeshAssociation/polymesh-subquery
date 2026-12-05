@@ -1971,7 +1971,8 @@ type EvmTransaction @entity {
   input: String!
   "An Ethereum transaction always succeeds at the extrinsic level. This flags the ones that reverted"
   reverted: Boolean! @index(unique: false)
-  revertReason: String
+  "Why it reverted, as the dispatch error's `section.Name` and its docs, as `failureReason` is elsewhere; null unless `reverted`"
+  revertReason: ErrorJson
 }
 
 """
@@ -2300,6 +2301,7 @@ type BridgeEvent @entity {
   id: ID!
   identity: Identity!
   recipient: Account!
+  "POLYX received, in its smallest unit (1 POLYX is 1,000,000), as every other POLYX amount is"
   amount: BigInt!
   txHash: String! @index(unique: false)
   createdEvent: Event!
@@ -3633,7 +3635,7 @@ global key are `AssetMetadata` rows.
 type GlobalMetadataKey @entity {
   id: ID! # global key id
   name: String! @index(unique: false)
-  "JSON of the metadata spec (url / description / typeDef), as last registered or updated"
+  "The metadata spec as last registered or updated: JSON text of `{ url, description, typeDef }`, encoded as described on `ArgumentsJson`, so text is text, not hex"
   spec: String
   createdEvent: Event!
   updatedEvent: Event!
@@ -3955,42 +3957,51 @@ type MultiSigSigner @entity {
 }
 
 """
-Represents the list of proposal status
+Where a multisig proposal stands
 """
 enum MultiSigProposalStatusEnum {
+  "Open to votes, unless its expiry has passed: the chain raises no event when it expires"
   Active
-  Approved
+  "Executed, and the call it dispatched succeeded"
   Success
+  "Executed, and the call it dispatched failed"
   Failed
+  "Rejected by enough signers that it can't reach its threshold"
   Rejected
+  "Invalidated by a change to the multisig's signers or signatures required, from 7.0, after which the chain refuses votes on it"
+  Invalidated
+  "Cleared, with its votes, by a runtime upgrade that raised the transaction version"
   Deleted
 }
 
 """
-Represents bridge transaction
-"""
-type BridgeTx @jsonField {
-  nonce: String!
-  amount: String!
-  txHash: String!
-  recipient: String!
-}
-
-"""
-Represents a single MultiSigProposal Call
+One call a multisig proposal dispatches
 """
 type SingleProposal @jsonField {
+  "The call's pallet, lowercased as `Extrinsic.moduleId` is"
   module: String!
+  "The call's name in snake_case, as `Extrinsic.callId` is"
   call: String!
-  args: String!
+  "The call's arguments, encoded as described on `ArgumentsJson`. Null when an argument was not the shape its declared type promised; an `IndexerAnomaly` records which"
+  args: ArgumentsJson
 }
 
-type MultiSigProposalParams @jsonField {
+"""
+What a multisig proposal dispatches, read from the call that proposed it or, for a proposal the
+index was seeded with, from chain storage
+"""
+type MultiSigProposalParams @jsonField(indexed: false) {
+  "Proposed by the bridge: `proposals` is the one `bridge.handle_bridge_tx` the bridge proposed"
   isBridge: Boolean!
+  "The proposal is a `utility` batch, and `proposals` holds the calls it dispatches"
   isBatch: Boolean!
+  "The batch's call name in snake_case, such as `batch_all`, which says how it handles a failing call. Null when the proposal is not a batch"
+  batchCall: String
+  "The calls the proposal dispatches. Null when the proposing call can't be told apart; an `IndexerAnomaly` records why"
   proposals: [SingleProposal!]
-  bridge: [BridgeTx!]
+  "When the proposal expires, as a decimal string of Unix milliseconds. Null when it doesn't"
   expiry: String
+  "Whether the proposal closes once it reaches its threshold. Only runtimes before 7.0 have the setting"
   autoClose: Boolean
 }
 
@@ -4007,6 +4018,14 @@ type MultiSigProposal @entity {
   approvalCount: Int!
   rejectionCount: Int!
   params: MultiSigProposalParams!
+  """
+  When the proposal expires, the moment `params.expiry` names; null when it doesn't. The chain raises
+  no event when it passes, so an expired proposal stays `Active`: it is open while `expiresAt` is
+  null or later than now. UTC, serialised with no timezone marker — parse as UTC
+  """
+  expiresAt: Date
+  "Why its execution failed, as the dispatch error's `section.Name` and its docs, as `failureReason` is elsewhere; null unless `Failed`, and before 7.0, whose event carried no error"
+  failureReason: ErrorJson
   votes: [MultiSigProposalVote]! @derivedFrom(field: "proposal")
   updatedEvent: Event!
   extrinsic: Extrinsic

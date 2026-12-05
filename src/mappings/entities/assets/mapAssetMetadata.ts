@@ -1,3 +1,4 @@
+import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import { decodeEvent } from '../../../decode';
 import {
@@ -9,6 +10,8 @@ import {
 } from '../../../types';
 import { getAssetId, getAssetType, getNumberValue, getTextValue } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
+import { UnexpectedShapeError } from '../../../utils/codec';
+import { encodeValue } from '../../args/encode';
 import { extractArgs, getAsset } from '../common';
 import { MetadataKey, parseMetadataKey, resolveMetadataKey } from './metadataKeyResolver';
 import { requiredText, storedText } from '../../../utils/text';
@@ -101,6 +104,30 @@ export const handleRegisterAssetMetadataLocalType = async (
   );
 };
 
+/** A metadata spec as `GlobalMetadataKey.spec` stores it: JSON text of its canonical encoding */
+export const metadataSpecText = (spec: Codec): string => JSON.stringify(encodeValue(spec));
+
+/** `metadataSpecText`, or nothing and an anomaly when the spec isn't the shape its type promised */
+const specOf = async (event: SubstrateEvent, rawSpec: Codec): Promise<string | undefined> => {
+  if (rawSpec.isEmpty) {
+    return undefined;
+  }
+  try {
+    return metadataSpecText(rawSpec);
+  } catch (error) {
+    if (!(error instanceof UnexpectedShapeError)) {
+      throw error;
+    }
+    await recordAnomaly({
+      kind: AnomalyKind.UnreadableValue,
+      detail: `${error.message}, so the global metadata spec was left empty`,
+      block: event.block,
+      eventIdx: event.idx,
+    });
+    return undefined;
+  }
+};
+
 export const handleRegisterAssetMetadataGlobalType = async (
   event: SubstrateEvent
 ): Promise<void> => {
@@ -118,7 +145,7 @@ export const handleRegisterAssetMetadataGlobalType = async (
     });
 
   row.name = requiredText(rawName, 'the metadata name');
-  row.spec = rawSpec.isEmpty ? undefined : JSON.stringify(rawSpec.toJSON());
+  row.spec = await specOf(event, rawSpec);
   row.updatedEventId = blockEventId;
   await row.save();
 };
@@ -133,7 +160,7 @@ export const handleGlobalMetadataSpecUpdated = async (event: SubstrateEvent): Pr
   const name = requiredText(rawName, 'the metadata name');
   const [match] = await GlobalMetadataKey.getByName(name, { limit: 1, offset: 0 });
   if (match) {
-    match.spec = rawSpec.isEmpty ? undefined : JSON.stringify(rawSpec.toJSON());
+    match.spec = await specOf(event, rawSpec);
     match.updatedEventId = blockEventId;
     await match.save();
   }

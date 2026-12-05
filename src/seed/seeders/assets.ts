@@ -1,5 +1,5 @@
 import { Codec } from '@polkadot/types/types';
-import { detailFrom } from '../../mappings/entities/assets/mapAssetMetadata';
+import { detailFrom, metadataSpecText } from '../../mappings/entities/assets/mapAssetMetadata';
 import {
   isStoredSchedule,
   ParsedSchedule,
@@ -296,7 +296,7 @@ export const globalMetadataKeySeeder: Seeder<GlobalMetadataKey> = {
               GlobalMetadataKey.create({
                 id,
                 name: requiredText(value, 'a global metadata key name'),
-                spec: spec ? JSON.stringify(spec.toJSON()) : undefined,
+                spec: spec ? metadataSpecText(spec) : undefined,
                 ...created(ctx),
               }),
             ]
