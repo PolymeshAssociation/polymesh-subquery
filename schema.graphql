@@ -3968,6 +3968,8 @@ enum MultiSigProposalStatusEnum {
   Failed
   "Rejected by enough signers that it can't reach its threshold"
   Rejected
+  "Invalidated by a change to the multisig's signers or signatures required, from 7.0, after which the chain refuses votes on it"
+  Invalidated
   "Cleared, with its votes, by a runtime upgrade that raised the transaction version"
   Deleted
 }

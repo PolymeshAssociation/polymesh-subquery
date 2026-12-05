@@ -59,7 +59,7 @@ export const mockStore = (db: MockDb = {}): MockDb => {
     delete db[entity]?.[id];
     return Promise.resolve();
   });
-  // equality filters over the in-memory rows, paged as the real store pages them
+  // equality and `in` filters over the in-memory rows, paged as the real store pages them
   ((globalThis as any).store.getByFields as jest.Mock).mockImplementation(
     (
       entity: string,
@@ -68,7 +68,13 @@ export const mockStore = (db: MockDb = {}): MockDb => {
     ) =>
       Promise.resolve(
         Object.values(db[entity] ?? {})
-          .filter(row => filter.every(([field, , value]) => (row as any)[field] === value))
+          .filter(row =>
+            filter.every(([field, op, value]) =>
+              op === 'in'
+                ? (value as unknown[]).includes((row as any)[field])
+                : (row as any)[field] === value
+            )
+          )
           .slice(offset, offset + limit)
       )
   );

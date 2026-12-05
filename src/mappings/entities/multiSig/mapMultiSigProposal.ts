@@ -346,13 +346,40 @@ export const handleMultiSigVoteRejected = async (event: SubstrateEvent): Promise
 };
 
 /**
- * Marks deleted every pending proposal. Multisig's `on_runtime_upgrade` clears every proposal, its
- * votes and its state, with no event, when the upgrade raises the transaction version above the one
- * it stored (v3.0.0 to v8.1.2); the caller decides that.
+ * From v7 adding a signer, removing signers or changing the signatures required invalidates every
+ * proposal the multisig has made so far: the chain refuses votes on them, with no event per
+ * proposal. Handlers run in event order, so a proposal added later in the same batch is created
+ * after this runs and stays active.
+ */
+export const handleMultiSigProposalsInvalidated = async (event: SubstrateEvent): Promise<void> => {
+  const { block, blockEventId } = extractArgs(event);
+  if (!is7xChain(block)) {
+    return;
+  }
+  const multisigId = getTextValue(decodeEvent(event).multisig);
+
+  const active = await getAllByFields<MultiSigProposal>('MultiSigProposal', [
+    ['multisigId', '=', multisigId],
+    ['status', '=', MultiSigProposalStatusEnum.Active],
+  ]);
+
+  if (active.length) {
+    active.forEach(proposal => {
+      proposal.status = MultiSigProposalStatusEnum.Invalidated;
+      proposal.updatedEventId = blockEventId;
+    });
+    await store.bulkUpdate('MultiSigProposal', active);
+  }
+};
+
+/**
+ * Marks deleted every pending proposal, invalidated ones included. Multisig's `on_runtime_upgrade`
+ * clears every proposal, its votes and its state, with no event, when the upgrade raises the
+ * transaction version above the one it stored (v3.0.0 to v8.1.2); the caller decides that.
  */
 export const deletePendingProposals = async (blockEventId: string): Promise<void> => {
   const pending = await getAllByFields<MultiSigProposal>('MultiSigProposal', [
-    ['status', '=', MultiSigProposalStatusEnum.Active],
+    ['status', 'in', [MultiSigProposalStatusEnum.Active, MultiSigProposalStatusEnum.Invalidated]],
   ]);
 
   if (pending.length) {

@@ -12,11 +12,11 @@ const MS = '5ErsSYhQZSEqhkAG7cYvBj2KD4DK1TXpW7gtyyRDjaXg2gh5';
  * transaction version is above the one it stored (v3.0.0 to v8.1.2).
  */
 describe('pending proposals an upgrade deleted', () => {
-  it('are every active proposal, and no finished one, with nothing read from the chain', async () => {
+  it('are every active or invalidated proposal, and no finished one, with nothing read from the chain', async () => {
     const db = mockStore({
       MultiSigProposal: {
         [`${MS}/1`]: { id: `${MS}/1`, multisigId: MS, proposalId: 1, status: 'Active' },
-        [`${MS}/2`]: { id: `${MS}/2`, multisigId: MS, proposalId: 2, status: 'Active' },
+        [`${MS}/2`]: { id: `${MS}/2`, multisigId: MS, proposalId: 2, status: 'Invalidated' },
         [`${MS}/3`]: { id: `${MS}/3`, multisigId: MS, proposalId: 3, status: 'Success' },
       },
     });
