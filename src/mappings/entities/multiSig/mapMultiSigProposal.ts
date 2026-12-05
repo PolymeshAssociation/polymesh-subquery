@@ -1,8 +1,10 @@
+import { Result } from '@polkadot/types';
 import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import { decodeEvent } from '../../../decode';
 import {
   AnomalyKind,
+  ErrorJson,
   MultiSigProposal,
   MultiSigProposalStatusEnum,
   MultiSigProposalVote,
@@ -10,6 +12,7 @@ import {
 } from '../../../types';
 import {
   getBooleanValue,
+  getErrorDetails,
   getFirstKeyFromJson,
   getMultiSigSigner,
   getNumberValue,
@@ -208,7 +211,8 @@ const handleMultiSigProposalStatus = async (
   rawMultiSigAddress: Codec,
   rawProposalId: Codec,
   status: MultiSigProposalStatusEnum,
-  blockEventId: string
+  blockEventId: string,
+  failureReason?: ErrorJson
 ): Promise<void> => {
   const multisigId = getTextValue(rawMultiSigAddress);
   const proposalId = getNumberValue(rawProposalId);
@@ -225,6 +229,9 @@ const handleMultiSigProposalStatus = async (
 
   proposal.status = status;
   proposal.updatedEventId = blockEventId;
+  if (failureReason) {
+    proposal.failureReason = failureReason;
+  }
 
   await proposal.save();
 };
@@ -261,24 +268,25 @@ export const handleMultiSigProposalExecuted = async (event: SubstrateEvent): Pro
     result: rawSuccess,
   } = decodeEvent(event);
 
+  // from v7 the result is the dispatch's own, its error included; before it, only whether it worked
   let success: boolean;
+  let failureReason: ErrorJson | undefined;
   if (is7xChain(block)) {
     success = getFirstKeyFromJson(rawSuccess) === 'ok';
+    if (!success) {
+      failureReason = getErrorDetails((rawSuccess as Result<Codec, Codec>).asErr);
+    }
   } else {
     success = getBooleanValue(rawSuccess);
-  }
-
-  let status = MultiSigProposalStatusEnum.Success;
-  if (!success) {
-    status = MultiSigProposalStatusEnum.Failed;
   }
 
   await handleMultiSigProposalStatus(
     event,
     rawMultiSigAddress,
     rawProposalId,
-    status,
-    blockEventId
+    success ? MultiSigProposalStatusEnum.Success : MultiSigProposalStatusEnum.Failed,
+    blockEventId,
+    failureReason
   );
 };
 

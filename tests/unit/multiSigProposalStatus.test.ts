@@ -7,6 +7,7 @@ import {
   handleMultiSigProposalsInvalidated,
 } from '../../src/mappings/entities/multiSig/mapMultiSigProposal';
 import { codec, mockBulkWrites, mockStore, namedEvent, tupleEvent } from './helpers';
+import { fakeChain } from './seed/fakeChain';
 
 const MS = '5ErsSYhQZSEqhkAG7cYvBj2KD4DK1TXpW7gtyyRDjaXg2gh5';
 const DID = `0x${'01'.repeat(32)}`;
@@ -141,5 +142,65 @@ describe('a change to the multisig from 7.0', () => {
     );
 
     expect(db.MultiSigProposal[`${MS}/1`].status).toBe('Active');
+  });
+});
+
+describe('a failed execution from 7.0', () => {
+  // a fake chain installs its own `store` and `api`; only its registry is wanted here
+  const globals = globalThis as { store?: unknown; api?: unknown };
+  const { store: mockedStore, api: mockedApi } = globals;
+  const v8 = fakeChain(8_002_010);
+  Object.assign(globals, { store: mockedStore, api: mockedApi });
+
+  /** The type 8.2's metadata gives `ProposalExecuted.result`: the dispatch's own `Result` */
+  const resultType = (() => {
+    const named = <T extends { name: { toString(): string } }>(items: T[], name: string): T => {
+      const item = items.find(each => each.name.toString() === name);
+      if (!item) {
+        throw new Error(`8.2's metadata has no ${name}`);
+      }
+      return item;
+    };
+    const pallet = named([...v8.registry.metadata.pallets], 'MultiSig');
+    const events = v8.registry.lookup.getSiType(pallet.events.unwrap().type);
+    const executed = named([...events.def.asVariant.variants], 'ProposalExecuted');
+    return v8.registry.createLookupType(named([...executed.fields], 'result').type);
+  })();
+
+  /** `ProposalExecuted` carrying `result`, decoded as the chain decodes it */
+  const executed = (result: unknown) => {
+    const event = multiSigEvent('ProposalExecuted', {
+      callerDid: DID,
+      multisig: MS,
+      proposalId: 1,
+      result: null,
+    });
+    (event.event.data as unknown as unknown[])[3] = v8.registry.createType(resultType, result);
+    return event;
+  };
+
+  // mainnet's failed executions from 7.0: 17 pallet errors, such as balances' 0x04, and one `Token`
+  it.each([
+    [{ Module: { index: 5, error: '0x04000000' } }, 'balances.Expendability'],
+    [{ Token: 'Frozen' }, 'Token'],
+    ['BadOrigin', 'BadOrigin'],
+  ])('stores why it failed, as the error it names: %j', async (error, errorType) => {
+    const db = mockStore({ MultiSigProposal: { [`${MS}/1`]: proposal(1) } });
+
+    await handleMultiSigProposalExecuted(executed({ Err: error }));
+
+    expect(db.MultiSigProposal[`${MS}/1`]).toMatchObject({
+      status: 'Failed',
+      failureReason: { errorType },
+    });
+  });
+
+  it('stores no reason for a success', async () => {
+    const db = mockStore({ MultiSigProposal: { [`${MS}/1`]: proposal(1) } });
+
+    await handleMultiSigProposalExecuted(executed({ Ok: null }));
+
+    expect(db.MultiSigProposal[`${MS}/1`].status).toBe('Success');
+    expect(db.MultiSigProposal[`${MS}/1`].failureReason).toBeUndefined();
   });
 });
