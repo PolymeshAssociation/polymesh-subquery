@@ -197,3 +197,7 @@ export const proposedBridgeTxs = (root: unknown): Codec[] =>
       return [...((argOf(call, 'bridgeTxs') as unknown as Codec[] | undefined) ?? [])];
     }
   );
+
+/** When the proposal expires, from its `expiry` in Unix milliseconds */
+export const expiresAt = ({ expiry }: { expiry?: string }): Date | undefined =>
+  expiry === undefined ? undefined : new Date(Number(expiry));

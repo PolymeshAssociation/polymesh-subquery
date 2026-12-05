@@ -4018,6 +4018,12 @@ type MultiSigProposal @entity {
   approvalCount: Int!
   rejectionCount: Int!
   params: MultiSigProposalParams!
+  """
+  When the proposal expires, the moment `params.expiry` names; null when it doesn't. The chain raises
+  no event when it passes, so an expired proposal stays `Active`: it is open while `expiresAt` is
+  null or later than now. UTC, serialised with no timezone marker — parse as UTC
+  """
+  expiresAt: Date
   votes: [MultiSigProposalVote]! @derivedFrom(field: "proposal")
   updatedEvent: Event!
   extrinsic: Extrinsic

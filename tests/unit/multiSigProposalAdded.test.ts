@@ -85,6 +85,17 @@ describe('handleMultiSigProposalAdded', () => {
     expect(anomalies(db)).toHaveLength(0);
   });
 
+  it('stores when the proposal expires as a moment readers can compare, and none without an expiry', async () => {
+    const db = mockStore();
+    await handleMultiSigProposalAdded(added(propose(MULTISIG, remark(), 1_900_000_000_123)));
+    await handleMultiSigProposalAdded(added(propose(MULTISIG), { proposalId: 1 }));
+
+    expect((db.MultiSigProposal[ID] as { expiresAt: Date }).expiresAt.getTime()).toBe(
+      1_900_000_000_123
+    );
+    expect(db.MultiSigProposal[`${MULTISIG}/1`]).toHaveProperty('expiresAt', undefined);
+  });
+
   it('keeps every digit of a balance', async () => {
     const db = mockStore();
     const transfer = call(v8, 'balances', 'transferWithMemo', OTHER, '123456789012345678901', null);
