@@ -229,8 +229,7 @@ export const multiSigProposalSeeder: Seeder<MultiSigProposal> = {
   // 5.x's detail is the same record under its pallet's type names
   oldShapes: { 'multiSig.proposalDetail': [5000002] },
   accounts: ['creatorAccountId'],
-  terminal: ({ status }) =>
-    status !== MultiSigProposalStatusEnum.Active && status !== MultiSigProposalStatusEnum.Approved,
+  terminal: ({ status }) => status !== MultiSigProposalStatusEnum.Active,
   async *rows(snap, ctx) {
     const [states, counts, details] = await Promise.all([
       snap.map('multiSig.proposalStates'),

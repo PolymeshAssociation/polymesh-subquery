@@ -223,21 +223,12 @@ const handleMultiSigProposalStatus = async (
 };
 
 /**
- * From v7 `ProposalApproved` means the proposal reached its threshold. Before v7 the same name was
- * one signer's approving vote, which v7 calls `ProposalApprovalVote`, so it is counted as a vote.
+ * From v7 `ProposalApproved` means the proposal reached its threshold, and `ProposalExecuted`
+ * follows it in the same call, so the execution sets the status. Before v7 the same name was one
+ * signer's approving vote, which v7 calls `ProposalApprovalVote`, so it is counted as a vote.
  */
 export const handleMultiSigProposalApproved = async (event: SubstrateEvent): Promise<void> => {
-  const { block, blockEventId } = extractArgs(event);
-  if (is7xChain(block)) {
-    const { multisig: rawMultiSigAddress, proposalId: rawProposalId } = decodeEvent(event);
-    await handleMultiSigProposalStatus(
-      event,
-      rawMultiSigAddress,
-      rawProposalId,
-      MultiSigProposalStatusEnum.Approved,
-      blockEventId
-    );
-  } else {
+  if (!is7xChain(event.block)) {
     await handleMultiSigVoteApproved(event);
   }
 };

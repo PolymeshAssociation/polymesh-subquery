@@ -3957,14 +3957,18 @@ type MultiSigSigner @entity {
 }
 
 """
-Represents the list of proposal status
+Where a multisig proposal stands
 """
 enum MultiSigProposalStatusEnum {
+  "Open to votes, unless its expiry has passed: the chain raises no event when it expires"
   Active
-  Approved
+  "Executed, and the call it dispatched succeeded"
   Success
+  "Executed, and the call it dispatched failed"
   Failed
+  "Rejected by enough signers that it can't reach its threshold"
   Rejected
+  "Cleared, with its votes, by a runtime upgrade that raised the transaction version"
   Deleted
 }
 
