@@ -1,5 +1,8 @@
 import { handleStakingEvent } from '../../src/mappings/entities/events/mapStakingEvent';
 import { handlePayoutStarted } from '../../src/mappings/entities/identities/mapPolyxLedger';
+import { IndexerAnomaly } from '../../src/types';
+import { padId } from '../../src/utils/common';
+import { __resetStakingCaches, resolveController } from '../../src/utils/staking';
 import { codec, mockStore, namedEvent, tupleEvent, unnamedMeta } from './helpers';
 
 const ALICE = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
@@ -80,6 +83,93 @@ describe('handleStakingEvent', () => {
       amount: BigInt(500),
       rewardDestination: 'Account',
       rewardDestinationAccountId: BOB,
+    });
+  });
+
+  /**
+   * v8 `make_payout` still pays the deprecated `Controller` payee, to `bonded(stash)`; the event
+   * names only the variant.
+   */
+  describe('a v8 reward to a Controller payee', () => {
+    const CONTROLLER = '5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy';
+
+    const rewardToController = () =>
+      handleStakingEvent(
+        namedEvent({
+          section: 'staking',
+          method: 'Rewarded',
+          fields: { stash: ALICE, dest: 'Controller', amount: '250' },
+        })
+      );
+
+    const bonded = (read: jest.Mock) => {
+      (globalThis as any).api.query = { staking: { bonded: read } };
+    };
+
+    beforeEach(() => __resetStakingCaches());
+
+    afterEach(() => {
+      (globalThis as any).api.query = {};
+    });
+
+    it('names the controller as the payee', async () => {
+      const db = mockStore();
+      bonded(jest.fn().mockResolvedValue({ toJSON: () => CONTROLLER }));
+
+      await rewardToController();
+
+      const [row] = Object.values(db.StakingEvent) as any[];
+      expect(row).toMatchObject({
+        stashId: ALICE,
+        rewardDestination: 'Controller',
+        rewardDestinationAccountId: CONTROLLER,
+      });
+    });
+
+    it('shares the controller read with the balance ledger, reading it once per block', async () => {
+      mockStore();
+      const read = jest.fn().mockResolvedValue({ toJSON: () => CONTROLLER });
+      bonded(read);
+
+      await rewardToController();
+      // what the balance ledger's handler calls for the same reward
+      expect(await resolveController(ALICE, padId('1000'))).toBe(CONTROLLER);
+
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the stash, as the ledger credits it, when the stash is its own controller', async () => {
+      const db = mockStore();
+      bonded(jest.fn().mockResolvedValue({ toJSON: () => null }));
+
+      await rewardToController();
+
+      const [row] = Object.values(db.StakingEvent) as any[];
+      expect(row.rewardDestinationAccountId).toBe(ALICE);
+    });
+
+    it('names the stash and records an anomaly when the controller does not decode', async () => {
+      const db = mockStore();
+      bonded(
+        jest
+          .fn()
+          .mockRejectedValue(new Error('createType(AccountId):: Unable to decode on index 0'))
+      );
+      const anomaly = jest.spyOn(IndexerAnomaly.prototype, 'save').mockResolvedValue(undefined);
+
+      await rewardToController();
+
+      expect(anomaly).toHaveBeenCalledTimes(1);
+      anomaly.mockRestore();
+      const [row] = Object.values(db.StakingEvent) as any[];
+      expect(row.rewardDestinationAccountId).toBe(ALICE);
+    });
+
+    it('fails the block when the controller read fails, rather than naming the stash', async () => {
+      mockStore();
+      bonded(jest.fn().mockRejectedValue(new Error('WebSocket is not connected')));
+
+      await expect(rewardToController()).rejects.toThrow('WebSocket is not connected');
     });
   });
 

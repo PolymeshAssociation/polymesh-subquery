@@ -5,11 +5,12 @@ import { SubstrateBlock, SubstrateEvent } from '@subql/types';
 import { decodeEvent, DecodedEvent, optionalField } from '../../../decode';
 import { Account, AnomalyKind, EventIdEnum, StakingEvent } from '../../../types';
 import { getBigIntValue, getTextValue } from '../../../utils';
-import { recordAnomaly } from '../../../utils/anomaly';
+import { readOrAnomaly, recordAnomaly } from '../../../utils/anomaly';
 import { blockEvents, substrateEventAt } from '../../../utils/blockEvents';
 import { is8xChain } from '../../../utils/common';
 import {
   readRewardDestination,
+  resolveController,
   resolveLegacyRewardDestination,
   RewardDestinationName,
 } from '../../../utils/staking';
@@ -34,17 +35,36 @@ type StakingEventDetails = {
   rewardDestinationAccount?: string;
 };
 
-export const getRewardDestinationAccount = (
+/**
+ * The account a v8 reward was paid to, from the `RewardDestination` its `Rewarded` carries.
+ *
+ * `make_payout` still pays the deprecated `Controller` payee, to `bonded(stash)`, which the event
+ * does not name. It is resolved as the balance ledger resolves it for the same reward
+ * (`rewardRecipient`), through the per-block controller cache, so the two agree and the controller
+ * is read from chain at most once for both. A controller that doesn't decode is recorded, and the
+ * stash is named, as the ledger credits it.
+ */
+export const getRewardDestinationAccount = async (
   destination: RewardDestinationName,
-  account?: string,
-  stashAccount?: string
-): string | undefined => {
+  account: string | undefined,
+  stashAccount: string | undefined,
+  { block, blockId, eventIdx }: { block: SubstrateBlock; blockId: string; eventIdx: number }
+): Promise<string | undefined> => {
   if (destination === 'Account') {
     return account;
   }
 
   if (destination === 'Staked' || destination === 'Stash') {
     return stashAccount;
+  }
+
+  if (destination === 'Controller' && stashAccount) {
+    return readOrAnomaly(
+      { block, eventIdx },
+      `the reward to ${stashAccount} names the stash as its payee because the controller could not be read`,
+      () => resolveController(stashAccount, blockId),
+      stashAccount
+    );
   }
 
   return undefined;
@@ -118,7 +138,12 @@ const get8xStakingEventDetails = async (
         stashAccount,
         amount: getBigIntValue(decoded.amount),
         rewardDestination: destination,
-        rewardDestinationAccount: getRewardDestinationAccount(destination, account, stashAccount),
+        rewardDestinationAccount: await getRewardDestinationAccount(
+          destination,
+          account,
+          stashAccount,
+          { block, blockId, eventIdx }
+        ),
       };
     }
     case EventIdEnum.Bonded:
