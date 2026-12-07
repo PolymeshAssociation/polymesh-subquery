@@ -213,6 +213,18 @@ describe('handleStakingEvent', () => {
     expect(row).toMatchObject({ stashId: ALICE, amount: BigInt(4000) });
   });
 
+  it("stamps the block's time on the row, so a stash's events can be read by date", async () => {
+    const db = mockStore();
+
+    await handleStakingEvent(
+      namedEvent({ section: 'staking', method: 'Bonded', fields: { stash: ALICE, amount: '4000' } })
+    );
+
+    const [row] = Object.values(db.StakingEvent) as any[];
+
+    expect(row.datetime).toEqual(new Date('2026-01-01T00:00:00Z'));
+  });
+
   describe('the identity of a pre-v8 Unbonded', () => {
     const STASH_DID = '0x0200000000000000000000000000000000000000000000000000000000000000';
     const ZERO_DID = `0x${'00'.repeat(32)}`;

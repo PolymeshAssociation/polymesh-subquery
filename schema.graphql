@@ -2326,6 +2326,11 @@ type StakingEvent @entity {
   eraIndex: Int
   "the stash of the validator whose payout paid a reward, from v7.0, where `PayoutStarted` names it; null before"
   validator: Account @index
+  # The time of the block that emitted the event, copied from `Block.datetime` so that a stash's
+  # or an Identity's rows can be read by date range from one index instead of a join through
+  # `createdEvent` to the block. The plain btrees `(stash_id, datetime)` and
+  # `(identity_id, datetime)` are in db/compat.sql: see the note there
+  datetime: Date!
   createdEvent: Event!
 }
 

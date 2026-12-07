@@ -19,6 +19,16 @@ CREATE INDEX IF NOT EXISTS data_polyx_entry_counterparty_address ON polyx_entrie
 CREATE INDEX IF NOT EXISTS data_polyx_entry_era_index ON polyx_entries (era_index);
 CREATE INDEX IF NOT EXISTS data_polyx_entry_date ON polyx_entries (date);
 
+-- Date ranges of one stash's or one Identity's staking events, for a reward history read a year
+-- at a time. A stash nominating 10 validators is paid about 3,650 rewards a year. Filtering on
+-- `blocks.datetime` through `created_event_id` would read the stash's whole history on every
+-- page: `data_block_datetime` cannot narrow by stash, and the stash index cannot narrow by date.
+-- So `StakingEvent.datetime` copies the block's time, which never changes, onto the row, and these
+-- index it behind the stash and the Identity. They are plain btrees for the reasons above, and
+-- because `@compositeIndexes` orders its columns alphabetically, which would put `datetime` first.
+CREATE INDEX IF NOT EXISTS data_staking_event_stash_datetime ON staking_events (stash_id, datetime);
+CREATE INDEX IF NOT EXISTS data_staking_event_identity_datetime ON staking_events (identity_id, datetime);
+
 -- Chronological ordering key for `multi_sig_proposals`. The relation column SubQuery
 -- auto-creates is GiST `(created_event_id, _block_range)` under historical mode and cannot return
 -- rows in order; `MultiSigProposal.id` is `multisigAddress/proposalId`, which cannot carry

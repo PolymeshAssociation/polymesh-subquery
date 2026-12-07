@@ -7,7 +7,7 @@ import { Account, AnomalyKind, EventIdEnum, StakingEvent } from '../../../types'
 import { getBigIntValue, getTextValue } from '../../../utils';
 import { readOrAnomaly, recordAnomaly } from '../../../utils/anomaly';
 import { blockEvents, substrateEventAt } from '../../../utils/blockEvents';
-import { is8xChain } from '../../../utils/common';
+import { blockTime, is8xChain } from '../../../utils/common';
 import {
   readRewardDestination,
   resolveController,
@@ -317,6 +317,9 @@ export async function handleStakingEvent(event: SubstrateEvent): Promise<void> {
     transactionId,
     eraIndex: currentPayoutEra(blockId),
     validatorId: rewardEvents.has(eventId) ? currentPayoutValidator(blockId) : undefined,
+    // A copy of the block's time, so a stash's or an Identity's rows can be read by date range
+    // from one index. See `data_staking_event_stash_datetime` in db/compat.sql
+    datetime: blockTime(block),
     createdEventId: blockEventId,
   }).save();
 }
