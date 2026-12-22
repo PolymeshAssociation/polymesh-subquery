@@ -412,7 +412,7 @@ export const handleAssetCreated = async (event: SubstrateEvent): Promise<void> =
     assetId,
     ticker,
     name,
-    type: assetType,
+    ...assetType,
     isNftCollection: false, // collection creation will emit a separate event
     fundingRound,
     isDivisible: getBooleanValue(divisible),

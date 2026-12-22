@@ -3,6 +3,7 @@ import { SubstrateEvent } from '@subql/types';
 import { decodeEvent } from '../../../decode';
 import {
   AnomalyKind,
+  Asset,
   AssetMetadata,
   CustomAssetType,
   GlobalMetadataKey,
@@ -10,6 +11,7 @@ import {
 } from '../../../types';
 import {
   dateOfMoment,
+  getAllByFields,
   getAssetId,
   getAssetType,
   getNumberValue,
@@ -281,7 +283,7 @@ export const handleAssetTypeChanged = async (event: SubstrateEvent): Promise<voi
   const assetId = await getAssetId(rawAssetId, block);
   const asset = await getAsset(assetId, event);
 
-  asset.type = await getAssetType(rawType, block, eventIdx);
+  Object.assign(asset, await getAssetType(rawType, block, eventIdx));
   asset.updatedEventId = blockEventId;
   await asset.save();
 };
@@ -297,12 +299,24 @@ const upsertCustomAssetType = async (event: SubstrateEvent): Promise<void> => {
     return;
   }
 
+  const name = requiredText(rawName, 'the custom asset type name');
+
   await CustomAssetType.create({
     id,
-    name: requiredText(rawName, 'the metadata name'),
+    name,
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
   }).save();
+
+  // an NFT type can name a custom type before anyone registers it
+  const waiting = await getAllByFields<Asset>('Asset', [['customTypeId', '=', id]]);
+  await Promise.all(
+    waiting.map(asset => {
+      asset.type = name;
+      asset.updatedEventId = blockEventId;
+      return asset.save();
+    })
+  );
 };
 
 export const handleCustomAssetTypeRegistered = upsertCustomAssetType;

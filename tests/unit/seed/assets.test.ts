@@ -148,6 +148,7 @@ describe('from 7.0', () => {
       ticker: 'ACME',
       name: 'Acme Bond',
       type: 'Bond-like',
+      customTypeId: '7',
       isNftCollection: false,
       fundingRound: 'Series A',
       isDivisible: true,
@@ -168,6 +169,7 @@ describe('from 7.0', () => {
   it('leaves the type of a collection naming an unregistered custom type unknown, as the handler does', () => {
     expect(rows('Asset')[NFTS]).toMatchObject({ isNftCollection: true, isDivisible: false });
     expect(rows('Asset')[NFTS].type).toBeUndefined();
+    expect(rows('Asset')[NFTS].customTypeId).toBe('0');
   });
 
   it("counts a collection's supply as the tokens held, as the handlers do", () => {

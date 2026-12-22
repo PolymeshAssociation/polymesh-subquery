@@ -3502,7 +3502,10 @@ type Asset @entity {
   ticker: String
   name: String
   isNftCollection: Boolean!
+  "The asset type's name. Null while the asset names a custom type no one has registered, which the chain allows for an NFT type; `customTypeId` then holds the id"
   type: String
+  "The custom type the asset names; null for a built-in type. `customTypeId` can name a type that isn't registered, and this is null until it is"
+  customType: CustomAssetType
   fundingRound: String @index(unique: false)
   isDivisible: Boolean!
   isFrozen: Boolean!

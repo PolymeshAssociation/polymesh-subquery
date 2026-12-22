@@ -27,10 +27,7 @@ export interface AssetIdWithTicker {
  * write.
  *
  * `undefined`, with an anomaly, when the index has no such type: the chain did not check a custom
- * type id when an NFT collection was created, and testnet has collections naming id 0, never
- * registered, and id 100 two million blocks before anyone registered it. The type is left unknown,
- * and a later registration is not read back onto the asset: it was made by someone else, for their
- * own meaning.
+ * type id when an NFT collection was created. The type is left unknown until the id is registered.
  */
 export const getCustomType = async (
   rawCustomId: Codec,
@@ -71,13 +68,22 @@ export const builtInAssetType = (item: Codec): string => {
   return anyItem.isNonFungible ? anyItem.asNonFungible.type : getTextValue(item);
 };
 
+/**
+ * What an `AssetType` sets on its asset: the type's name, and the id of a custom one, which is kept
+ * even when no one has registered it, so that registering it can name the type.
+ */
 export const getAssetType = async (
   item: Codec,
   block: SubstrateBlock,
   eventIdx?: number
-): Promise<string | undefined> => {
+): Promise<Pick<Asset, 'type' | 'customTypeId'>> => {
   const custom = customTypeIdOf(item);
-  return custom ? getCustomType(custom, block, eventIdx) : builtInAssetType(item);
+  return custom
+    ? {
+        type: await getCustomType(custom, block, eventIdx),
+        customTypeId: getNumberValue(custom).toString(),
+      }
+    : { type: builtInAssetType(item), customTypeId: undefined };
 };
 
 /**

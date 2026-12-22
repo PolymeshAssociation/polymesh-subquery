@@ -136,14 +136,17 @@ const assetViews = async (snap: ChainSnapshot, byAssetId: boolean): Promise<Asse
   };
 };
 
-/** An asset type's name; an unregistered custom type stays unknown, as the creation handler leaves it */
-const assetType = ({ customTypes }: AssetViews, raw: Codec): string | undefined => {
+/** An asset type's name and custom id; an unregistered one's name stays unknown, as the creation handler leaves it */
+const assetType = (
+  { customTypes }: AssetViews,
+  raw: Codec
+): Pick<Asset, 'type' | 'customTypeId'> => {
   const custom = customTypeIdOf(raw);
   if (!custom) {
-    return builtInAssetType(raw);
+    return { type: builtInAssetType(raw) };
   }
-  const name = customTypes.get(custom.toString())?.value;
-  return storedText(name);
+  const customTypeId = custom.toString();
+  return { type: storedText(customTypes.get(customTypeId)?.value), customTypeId };
 };
 
 const assetRow = (
@@ -167,7 +170,7 @@ const assetRow = (
     assetId,
     ticker: rawTicker ? hexToString(rawTicker) : undefined,
     name: storedText(views.names.get(key)?.value),
-    type: assetType(views, memberOf(details, 'assetType')),
+    ...assetType(views, memberOf(details, 'assetType')),
     isNftCollection: views.collections.has(key),
     fundingRound: storedText(views.fundingRounds.get(key)?.value),
     isDivisible: getBooleanValue(memberOf(details, 'divisible')),

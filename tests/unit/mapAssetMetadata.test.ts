@@ -7,6 +7,7 @@
 
 import {
   handleAssetTypeChanged,
+  handleCustomAssetTypeRegistered,
   handleLocalMetadataKeyDeleted,
   handleMetadataValueDeleted,
   handleRegisterAssetMetadataLocalType,
@@ -779,5 +780,43 @@ describe('asset metadata', () => {
     );
 
     expect(db['Asset'][ASSET].type).toBe('Derivative');
+  });
+
+  describe('custom asset types', () => {
+    const typeChanged = (type: unknown) =>
+      metaEvent('AssetTypeChanged', [codec('0xdid'), codec(ASSET), type]);
+    const custom = (id: number) => ({
+      ...codec({ custom: id }),
+      isCustom: true,
+      asCustom: codec(id),
+    });
+    const registered = (id: number, name: string) =>
+      metaEvent('CustomAssetTypeRegistered', [codec('0xdid'), codec(id), codec(name)]);
+
+    it('fills in the type of the assets already naming a custom type when it is registered', async () => {
+      db['Asset']['0xother'] = { id: '0xother', customTypeId: '101' };
+      await handleAssetTypeChanged(typeChanged(custom(100)));
+      expect(db['Asset'][ASSET]).toMatchObject({ customTypeId: '100' });
+      expect(db['Asset'][ASSET].type).toBeUndefined();
+
+      await handleCustomAssetTypeRegistered(registered(100, 'Artwork'));
+
+      expect(db['Asset'][ASSET]).toMatchObject({
+        type: 'Artwork',
+        updatedEventId: '0000000700/0000000000',
+      });
+      expect(db['Asset']['0xother'].type).toBeUndefined();
+    });
+
+    it('drops the link when the asset takes a built-in type', async () => {
+      db['CustomAssetType'] = { '7': { id: '7', name: 'Bond-like' } };
+      await handleAssetTypeChanged(typeChanged(custom(7)));
+      expect(db['Asset'][ASSET]).toMatchObject({ type: 'Bond-like', customTypeId: '7' });
+
+      await handleAssetTypeChanged(typeChanged(codec('Derivative')));
+
+      expect(db['Asset'][ASSET].type).toBe('Derivative');
+      expect(db['Asset'][ASSET].customTypeId).toBeUndefined();
+    });
   });
 });
