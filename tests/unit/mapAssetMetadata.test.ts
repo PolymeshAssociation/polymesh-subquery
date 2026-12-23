@@ -6,6 +6,7 @@
  */
 
 import {
+  detailFrom,
   handleAssetTypeChanged,
   handleCustomAssetTypeRegistered,
   handleLocalMetadataKeyDeleted,
@@ -150,6 +151,11 @@ describe('asset metadata', () => {
       value: 'ipfs://cid',
       isLocked: true,
     });
+  });
+
+  it('reads a lock status as the chain encodes it, a variant with its content', () => {
+    expect(detailFrom({ expire: null, lockStatus: { unlocked: null } }).isLocked).toBe(false);
+    expect(detailFrom({ expire: null, lockStatus: { locked: null } }).isLocked).toBe(true);
   });
 
   it('keeps the time a LockedUntil lock ends', async () => {

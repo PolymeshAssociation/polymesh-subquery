@@ -18,7 +18,7 @@ import {
   getTextValue,
 } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
-import { UnexpectedShapeError } from '../../../utils/codec';
+import { isObject, UnexpectedShapeError } from '../../../utils/codec';
 import { extractArgs, getAsset } from '../common';
 import { KeyRef, parseMetadataKey, resolveMetadataKey } from './metadataKeyResolver';
 import { assetKeyId, metadataKeyId, specFields } from './metadataKeys';
@@ -42,7 +42,9 @@ export const detailFrom = (rawDetail: unknown): ValueDetail => {
     return { isLocked: false, lockedUntil: undefined, expiry: undefined };
   }
   const lock = detail.lockStatus;
-  const isLocked = typeof lock === 'string' ? lock !== 'Unlocked' : lock != null;
+  // an enum with a variant that holds a value encodes them all as objects: `{ unlocked: null }`
+  const isLocked =
+    typeof lock === 'string' ? lock !== 'Unlocked' : isObject(lock) && !('unlocked' in lock);
   const until =
     lock && typeof lock === 'object'
       ? (lock as { lockedUntil?: number | string }).lockedUntil
