@@ -3615,18 +3615,15 @@ enum MetadataScope {
 }
 
 """
-A metadata key registered against an asset, with its current value. Global keys
-applied to an asset also land here; every key's definition is a `MetadataKey`.
+An asset's own value for a metadata key. For an NFT collection it describes the collection; each
+token's values are `NftMetadata`. A key with no value here has only its `MetadataKey`.
 """
 type AssetMetadata @entity {
   id: ID! # assetId/scope/keyId
   asset: Asset! @index(unique: false)
-  scope: MetadataScope!
-  "the numeric key id within its scope, as a string"
-  keyId: String!
-  "registered name of the key. For a Global key it is copied from its `MetadataKey`, whose names the chain never changes"
-  name: String
-  "current value, once one has been set"
+  "The key the value is for. `keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  "The value as text, or 0x-prefixed hex when it is not text; null where only its lock or expiry has been set"
   value: String
   "true when the value was set Locked or LockedUntil. A LockedUntil lock ends at `lockedUntil` with no event, so compare that against the current time"
   isLocked: Boolean!
@@ -3656,6 +3653,8 @@ type MetadataKey @entity {
   description: String
   "How a value should be read, as whoever registered the key wrote it. Usually free text, such as `Text` or `Date`; 0x-prefixed hex when it is not text"
   typeDef: String
+  "What each asset has set for the key"
+  assetValues: [AssetMetadata!] @derivedFrom(field: "key")
   createdEvent: Event!
   updatedEvent: Event!
 }

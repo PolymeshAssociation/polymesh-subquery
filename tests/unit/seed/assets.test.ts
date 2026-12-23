@@ -126,6 +126,10 @@ describe('from 7.0', () => {
       expire: null,
       lockStatus: { LockedUntil: 1_900_000_000_000 },
     });
+    chain.put('asset.assetMetadataValueDetails', [ASSET, { Local: 4 }], {
+      expire: 1_900_000_000_000,
+      lockStatus: 'Unlocked',
+    });
     chain.put('asset.assetMetadataValues', [ASSET, { Global: 2 }], 'AAA');
 
     chain.put('externalAgents.groupPermissions', [ASSET, 1], { Whole: null });
@@ -238,24 +242,30 @@ describe('from 7.0', () => {
     });
   });
 
-  it('seeds a local key with or without a value, and a global key only where the asset has a value', () => {
+  it('seeds a value only for the keys the asset has set, linked to the key', () => {
     expect(Object.keys(rows('AssetMetadata')).sort()).toEqual(
-      [`${ASSET}/Global/2`, `${ASSET}/Local/1`, `${ASSET}/Local/2`, `${ASSET}/Local/4`].sort()
+      [`${ASSET}/Global/2`, `${ASSET}/Local/1`, `${ASSET}/Local/4`].sort()
     );
     expect(rows('AssetMetadata')[`${ASSET}/Local/1`]).toMatchObject({
-      name: 'Coupon',
+      assetId: ASSET,
+      keyId: `${ASSET}/Local/1`,
       value: '5%',
       isLocked: true,
       lockedUntil: new Date(1_900_000_000_000).toISOString(),
     });
     expect(rows('AssetMetadata')[`${ASSET}/Global/2`]).toMatchObject({
-      name: 'Rating',
+      keyId: 'Global/2',
       value: 'AAA',
-    });
-    expect(rows('AssetMetadata')[`${ASSET}/Local/4`]).toMatchObject({
-      name: 'Maturity',
       isLocked: false,
     });
+  });
+
+  it('seeds the expiry set for a key with no value, as the handler stores it', () => {
+    expect(rows('AssetMetadata')[`${ASSET}/Local/4`]).toMatchObject({
+      isLocked: false,
+      expiry: new Date(1_900_000_000_000).toISOString(),
+    });
+    expect(rows('AssetMetadata')[`${ASSET}/Local/4`].value).toBeUndefined();
   });
 
   it('seeds the agents, the custom groups and their members', () => {

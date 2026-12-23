@@ -22,7 +22,7 @@ import { isObject, UnexpectedShapeError } from '../../../utils/codec';
 import { extractArgs, getAsset } from '../common';
 import { KeyRef, parseMetadataKey, resolveMetadataKey } from './metadataKeyResolver';
 import { assetKeyId, metadataKeyId, specFields } from './metadataKeys';
-import { requiredBytesText, requiredText, storedText } from '../../../utils/text';
+import { bytesText, requiredBytesText, requiredText } from '../../../utils/text';
 
 interface ValueDetail {
   isLocked: boolean;
@@ -66,16 +66,11 @@ const upsertMetadata = async (
     AssetMetadata.create({
       id,
       assetId,
-      scope: key.scope,
-      keyId: key.keyId,
+      keyId: metadataKeyId(assetId, key),
       isLocked: false,
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
     });
-
-  if (key.scope === MetadataScope.Global && !row.name) {
-    row.name = (await MetadataKey.get(metadataKeyId(assetId, key)))?.name;
-  }
 
   apply(row);
   row.updatedEventId = blockEventId;
@@ -138,17 +133,13 @@ const registerKey = async (
 export const handleRegisterAssetMetadataLocalType = async (
   event: SubstrateEvent
 ): Promise<void> => {
-  const { block, blockEventId } = extractArgs(event);
   const { assetId: rawAssetId, name, localKey, spec } = decodeEvent(event);
 
-  const assetId = await getAssetId(rawAssetId, block);
+  const assetId = await getAssetId(rawAssetId, event.block);
   await getAsset(assetId, event);
   const key = { scope: MetadataScope.Local, keyId: getTextValue(localKey) };
 
   await registerKey(event, key, name, spec, assetId);
-  await upsertMetadata(assetId, key, blockEventId, row => {
-    row.name = requiredBytesText(name, 'the metadata name');
-  });
 };
 
 export const handleRegisterAssetMetadataGlobalType = async (
@@ -201,7 +192,7 @@ export const handleSetAssetMetadataValue = async (event: SubstrateEvent): Promis
   const detail = rawDetail?.isEmpty ? undefined : detailFrom(rawDetail?.toJSON());
 
   await upsertMetadata(assetId, key, blockEventId, row => {
-    row.value = storedText(rawValue);
+    row.value = bytesText(rawValue);
     if (detail) {
       row.isLocked = detail.isLocked;
       row.lockedUntil = detail.lockedUntil;
@@ -249,7 +240,7 @@ export const handleLocalMetadataKeyDeleted = async (event: SubstrateEvent): Prom
 };
 
 export const handleMetadataValueDeleted = async (event: SubstrateEvent): Promise<void> => {
-  const { block, blockEventId } = extractArgs(event);
+  const { block } = extractArgs(event);
   const { assetId: rawAssetId, key: rawKey } = decodeEvent(event);
 
   const assetId = await getAssetId(rawAssetId, block);
@@ -265,22 +256,7 @@ export const handleMetadataValueDeleted = async (event: SubstrateEvent): Promise
     return;
   }
 
-  // a global key isn't the asset's, so once its value goes the asset holds nothing of it; a
-  // local key stays registered to the asset without a value
-  if (key.scope === MetadataScope.Global) {
-    await AssetMetadata.remove(assetKeyId(assetId, key));
-    return;
-  }
-
-  const row = await AssetMetadata.get(assetKeyId(assetId, key));
-  if (row) {
-    row.value = undefined;
-    row.isLocked = false;
-    row.lockedUntil = undefined;
-    row.expiry = undefined;
-    row.updatedEventId = blockEventId;
-    await row.save();
-  }
+  await AssetMetadata.remove(assetKeyId(assetId, key));
 };
 
 export const handleAssetTypeChanged = async (event: SubstrateEvent): Promise<void> => {
