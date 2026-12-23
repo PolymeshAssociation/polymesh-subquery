@@ -3518,6 +3518,8 @@ type Asset @entity {
   holdings: [Holding!]! @derivedFrom(field: "asset")
   nfts: [Nft!]! @derivedFrom(field: "asset")
   metadata: [AssetMetadata!]! @derivedFrom(field: "asset")
+  "The metadata keys registered for this asset alone; global keys are in none"
+  metadataKeys: [MetadataKey!]! @derivedFrom(field: "asset")
   "for a fungible asset, `asset.assets(id).totalSupply`; for an NFT collection, the number of NFTs in existence, `nft.nftsInCollection(id)` (the chain's `totalSupply` is 0 for a collection)"
   totalSupply: BigInt!
   totalTransfers: BigInt!
@@ -3614,7 +3616,7 @@ enum MetadataScope {
 
 """
 A metadata key registered against an asset, with its current value. Global keys
-applied to an asset also land here; the chain-wide global key registry is `GlobalMetadataKey`.
+applied to an asset also land here; every key's definition is a `MetadataKey`.
 """
 type AssetMetadata @entity {
   id: ID! # assetId/scope/keyId
@@ -3622,7 +3624,7 @@ type AssetMetadata @entity {
   scope: MetadataScope!
   "the numeric key id within its scope, as a string"
   keyId: String!
-  "registered name of the key. For a Global key it is copied from `GlobalMetadataKey`, whose names the chain never changes"
+  "registered name of the key. For a Global key it is copied from its `MetadataKey`, whose names the chain never changes"
   name: String
   "current value, once one has been set"
   value: String
@@ -3637,14 +3639,23 @@ type AssetMetadata @entity {
 }
 
 """
-A chain-wide global metadata key registration (name and id). Asset-scoped applications of a
-global key are `AssetMetadata` rows.
+A metadata key and its definition: `Global` across the chain, or `Local` to one asset. An asset's
+value for a key is `AssetMetadata`.
 """
-type GlobalMetadataKey @entity {
-  id: ID! # global key id
+type MetadataKey @entity {
+  id: ID! # Global/keyId, or assetId/Local/keyId
+  scope: MetadataScope!
+  "The chain's number for the key within its scope: a local key is numbered per asset"
+  keyId: BigInt!
+  "The asset a local key belongs to; null for a global key"
+  asset: Asset
+  "The registered name, which the chain never changes. A local key may share a global key's name"
   name: String! @index(unique: false)
-  "The metadata spec as last registered or updated: JSON text of `{ url, description, typeDef }`, encoded as described on `ArgumentsJson`, so text is text, not hex"
-  spec: String
+  "Where the key is documented"
+  url: String
+  description: String
+  "How a value should be read, as whoever registered the key wrote it. Usually free text, such as `Text` or `Date`; 0x-prefixed hex when it is not text"
+  typeDef: String
   createdEvent: Event!
   updatedEvent: Event!
 }

@@ -5,12 +5,10 @@ import {
   assetAgentSeeder,
   assetDocumentSeeder,
   assetMandatoryMediatorSeeder,
-  assetMetadataSeeder,
   assetSeeder,
   checkpointScheduleSeeder,
   checkpointSeeder,
   customAssetTypeSeeder,
-  globalMetadataKeySeeder,
   tickerReservationSeeder,
 } from './assets';
 import { accountBalanceSeeder } from './balances';
@@ -54,6 +52,7 @@ import {
   proposalVoteSeeder,
   subsidySeeder,
 } from './governance';
+import { assetMetadataSeeder, metadataKeySeeder } from './metadata';
 import { eraSeeder, validatorEraSeeder } from './staking';
 import {
   confidentialAccountAssetSeeder,
@@ -84,7 +83,7 @@ export const SEEDERS: Seeder[] = [
   assetSeeder,
   tickerReservationSeeder,
   assetDocumentSeeder,
-  globalMetadataKeySeeder,
+  metadataKeySeeder,
   assetMetadataSeeder,
   agentGroupSeeder,
   assetAgentSeeder,

@@ -6,7 +6,7 @@ import {
   Asset,
   AssetMetadata,
   CustomAssetType,
-  GlobalMetadataKey,
+  MetadataKey,
   MetadataScope,
 } from '../../../types';
 import {
@@ -19,13 +19,10 @@ import {
 } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
 import { UnexpectedShapeError } from '../../../utils/codec';
-import { encodeValue } from '../../args/encode';
 import { extractArgs, getAsset } from '../common';
-import { MetadataKey, parseMetadataKey, resolveMetadataKey } from './metadataKeyResolver';
-import { requiredText, storedText } from '../../../utils/text';
-
-const metadataId = (assetId: string, key: MetadataKey): string =>
-  `${assetId}/${key.scope}/${key.keyId}`;
+import { KeyRef, parseMetadataKey, resolveMetadataKey } from './metadataKeyResolver';
+import { assetKeyId, metadataKeyId, specFields } from './metadataKeys';
+import { requiredBytesText, requiredText, storedText } from '../../../utils/text';
 
 interface ValueDetail {
   isLocked: boolean;
@@ -57,11 +54,11 @@ export const detailFrom = (rawDetail: unknown): ValueDetail => {
 
 const upsertMetadata = async (
   assetId: string,
-  key: MetadataKey,
+  key: KeyRef,
   blockEventId: string,
   apply: (row: AssetMetadata) => void
 ): Promise<void> => {
-  const id = metadataId(assetId, key);
+  const id = assetKeyId(assetId, key);
   const row =
     (await AssetMetadata.get(id)) ??
     AssetMetadata.create({
@@ -75,7 +72,7 @@ const upsertMetadata = async (
     });
 
   if (key.scope === MetadataScope.Global && !row.name) {
-    row.name = (await GlobalMetadataKey.get(key.keyId))?.name;
+    row.name = (await MetadataKey.get(metadataKeyId(assetId, key)))?.name;
   }
 
   apply(row);
@@ -93,83 +90,89 @@ const unresolvedKeyDetail = (event: SubstrateEvent, eventName: string, assetId: 
     ? `${eventName} for asset ${assetId} could not be matched to the call that set it`
     : `${eventName} for asset ${assetId} was dispatched without an extrinsic (scheduler or block initialisation), so it carries no call to read the key from`;
 
-export const handleRegisterAssetMetadataLocalType = async (
-  event: SubstrateEvent
-): Promise<void> => {
-  const { block, blockEventId } = extractArgs(event);
-  const { assetId: rawAssetId, name: rawName, localKey: rawKeyId } = decodeEvent(event);
-
-  const assetId = await getAssetId(rawAssetId, block);
-  await getAsset(assetId, event);
-
-  await upsertMetadata(
-    assetId,
-    { scope: MetadataScope.Local, keyId: getTextValue(rawKeyId) },
-    blockEventId,
-    row => {
-      row.name = requiredText(rawName, 'the metadata name');
-    }
-  );
-};
-
-/** A metadata spec as `GlobalMetadataKey.spec` stores it: JSON text of its canonical encoding */
-export const metadataSpecText = (spec: Codec): string => JSON.stringify(encodeValue(spec));
-
-/** `metadataSpecText`, or nothing and an anomaly when the spec isn't the shape its type promised */
-const specOf = async (event: SubstrateEvent, rawSpec: Codec): Promise<string | undefined> => {
-  if (rawSpec.isEmpty) {
-    return undefined;
-  }
+/** `specFields`, or none and an anomaly when the spec isn't the shape its type promised */
+const specOf = async (
+  event: SubstrateEvent,
+  rawSpec: Codec
+): Promise<ReturnType<typeof specFields>> => {
   try {
-    return metadataSpecText(rawSpec);
+    return specFields(rawSpec);
   } catch (error) {
     if (!(error instanceof UnexpectedShapeError)) {
       throw error;
     }
     await recordAnomaly({
       kind: AnomalyKind.UnreadableValue,
-      detail: `${error.message}, so the global metadata spec was left empty`,
+      detail: `${error.message}, so the metadata key's spec was left empty`,
       block: event.block,
       eventIdx: event.idx,
     });
-    return undefined;
+    return { url: undefined, description: undefined, typeDef: undefined };
   }
+};
+
+/** Stores a key as it is registered; the chain never registers an id twice */
+const registerKey = async (
+  event: SubstrateEvent,
+  key: KeyRef,
+  rawName: Codec,
+  rawSpec: Codec,
+  assetId?: string
+): Promise<void> => {
+  const { blockEventId } = extractArgs(event);
+
+  await MetadataKey.create({
+    id: metadataKeyId(assetId, key),
+    scope: key.scope,
+    keyId: BigInt(key.keyId),
+    assetId,
+    name: requiredBytesText(rawName, 'the metadata name'),
+    ...(await specOf(event, rawSpec)),
+    createdEventId: blockEventId,
+    updatedEventId: blockEventId,
+  }).save();
+};
+
+export const handleRegisterAssetMetadataLocalType = async (
+  event: SubstrateEvent
+): Promise<void> => {
+  const { block, blockEventId } = extractArgs(event);
+  const { assetId: rawAssetId, name, localKey, spec } = decodeEvent(event);
+
+  const assetId = await getAssetId(rawAssetId, block);
+  await getAsset(assetId, event);
+  const key = { scope: MetadataScope.Local, keyId: getTextValue(localKey) };
+
+  await registerKey(event, key, name, spec, assetId);
+  await upsertMetadata(assetId, key, blockEventId, row => {
+    row.name = requiredBytesText(name, 'the metadata name');
+  });
 };
 
 export const handleRegisterAssetMetadataGlobalType = async (
   event: SubstrateEvent
 ): Promise<void> => {
-  const { blockEventId } = extractArgs(event);
-  const { name: rawName, globalKey: rawKeyId, spec: rawSpec } = decodeEvent(event);
+  const { name, globalKey, spec } = decodeEvent(event);
 
-  const id = getTextValue(rawKeyId);
-  const row =
-    (await GlobalMetadataKey.get(id)) ??
-    GlobalMetadataKey.create({
-      id,
-      name: requiredText(rawName, 'the metadata name'),
-      createdEventId: blockEventId,
-      updatedEventId: blockEventId,
-    });
-
-  row.name = requiredText(rawName, 'the metadata name');
-  row.spec = await specOf(event, rawSpec);
-  row.updatedEventId = blockEventId;
-  await row.save();
+  await registerKey(
+    event,
+    { scope: MetadataScope.Global, keyId: getTextValue(globalKey) },
+    name,
+    spec
+  );
 };
 
 export const handleGlobalMetadataSpecUpdated = async (event: SubstrateEvent): Promise<void> => {
   const { blockEventId } = extractArgs(event);
   const { name: rawName, spec: rawSpec } = decodeEvent(event);
 
-  // The event carries the name, not the id. Matching on the indexed name is exact: the chain
-  // refuses to register a global name twice (`AssetMetadataGlobalNameToKey` is checked first, v8.0.0)
-  // and has no rename.
-  const name = requiredText(rawName, 'the metadata name');
-  const [match] = await GlobalMetadataKey.getByName(name, { limit: 1, offset: 0 });
+  // The event carries the name, not the id. The chain registers a global name once and never
+  // renames it, so the name finds one key; a local key may share it.
+  const name = requiredBytesText(rawName, 'the metadata name');
+  const named = await getAllByFields<MetadataKey>('MetadataKey', [['name', '=', name]]);
+  const match = named.find(({ scope }) => scope === MetadataScope.Global);
   if (match) {
-    match.spec = await specOf(event, rawSpec);
-    match.updatedEventId = blockEventId;
+    Object.assign(match, await specOf(event, rawSpec), { updatedEventId: blockEventId });
     await match.save();
   }
 };
@@ -236,9 +239,11 @@ export const handleLocalMetadataKeyDeleted = async (event: SubstrateEvent): Prom
   const { assetId: rawAssetId, localKey: rawKeyId } = decodeEvent(event);
 
   const assetId = await getAssetId(rawAssetId, block);
-  await AssetMetadata.remove(
-    metadataId(assetId, { scope: MetadataScope.Local, keyId: getTextValue(rawKeyId) })
-  );
+  const key = { scope: MetadataScope.Local, keyId: getTextValue(rawKeyId) };
+  await Promise.all([
+    MetadataKey.remove(metadataKeyId(assetId, key)),
+    AssetMetadata.remove(assetKeyId(assetId, key)),
+  ]);
 };
 
 export const handleMetadataValueDeleted = async (event: SubstrateEvent): Promise<void> => {
@@ -261,11 +266,11 @@ export const handleMetadataValueDeleted = async (event: SubstrateEvent): Promise
   // a global key isn't the asset's, so once its value goes the asset holds nothing of it; a
   // local key stays registered to the asset without a value
   if (key.scope === MetadataScope.Global) {
-    await AssetMetadata.remove(metadataId(assetId, key));
+    await AssetMetadata.remove(assetKeyId(assetId, key));
     return;
   }
 
-  const row = await AssetMetadata.get(metadataId(assetId, key));
+  const row = await AssetMetadata.get(assetKeyId(assetId, key));
   if (row) {
     row.value = undefined;
     row.isLocked = false;

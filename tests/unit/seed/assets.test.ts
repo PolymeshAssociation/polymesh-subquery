@@ -26,7 +26,7 @@ const ASSET_ENTITIES = [
   'Asset',
   'TickerReservation',
   'AssetDocument',
-  'GlobalMetadataKey',
+  'MetadataKey',
   'AssetMetadata',
   'AgentGroup',
   'AssetAgent',
@@ -113,6 +113,11 @@ describe('from 7.0', () => {
     });
     chain.put('asset.assetMetadataGlobalKeyToName', [3], 'Unused');
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 1], 'Coupon');
+    chain.put('asset.assetMetadataLocalSpecs', [ASSET, 1], {
+      url: 'https://acme.example/coupon',
+      description: null,
+      typeDef: 'Percent',
+    });
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 4], 'Maturity');
     // local key 2 has no value, though global key 2 does
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 2], 'Issuer');
@@ -211,11 +216,25 @@ describe('from 7.0', () => {
     });
   });
 
-  // the spec as the handler keeps it: its canonical encoding, the text as text
-  it('seeds the global metadata keys with their specs', () => {
-    expect(rows('GlobalMetadataKey')['2']).toMatchObject({ name: 'Rating' });
-    expect(JSON.parse(rows('GlobalMetadataKey')['2'].spec as string)).toMatchObject({
+  it('seeds every metadata key with its spec, global or local', () => {
+    expect(Object.keys(rows('MetadataKey')).sort()).toEqual(
+      ['Global/2', 'Global/3', `${ASSET}/Local/1`, `${ASSET}/Local/2`, `${ASSET}/Local/4`].sort()
+    );
+    expect(rows('MetadataKey')['Global/2']).toMatchObject({
+      scope: 'Global',
+      keyId: '2',
+      name: 'Rating',
       description: 'A rating',
+    });
+    expect(rows('MetadataKey')['Global/2'].url).toBeUndefined();
+    expect(rows('MetadataKey')['Global/2'].assetId).toBeUndefined();
+    expect(rows('MetadataKey')[`${ASSET}/Local/1`]).toMatchObject({
+      scope: 'Local',
+      keyId: '1',
+      assetId: ASSET,
+      name: 'Coupon',
+      url: 'https://acme.example/coupon',
+      typeDef: 'Percent',
     });
   });
 
@@ -300,6 +319,24 @@ describe('before 7.0', () => {
     });
     expect(byId(chain.rows('TickerReservation')).ACME).toMatchObject({ assetId });
     expect(byId(chain.rows('TickerReservation')).SPARE.assetId).toBeUndefined();
+  });
+
+  it('seeds a local metadata key under the asset id derived from its ticker', async () => {
+    const chain = fakeChain(6_002_010);
+    chain.put('asset.assetMetadataLocalKeyToName', [ticker('ACME'), 1], 'Coupon');
+    chain.put('asset.assetMetadataLocalSpecs', [ticker('ACME'), 1], {
+      url: null,
+      description: 'Yearly',
+      typeDef: null,
+    });
+    await seedAssets(chain);
+
+    const assetId = await getAssetIdForLegacyTicker(ticker('ACME'));
+    expect(byId(chain.rows('MetadataKey'))[`${assetId}/Local/1`]).toMatchObject({
+      assetId,
+      name: 'Coupon',
+      description: 'Yearly',
+    });
   });
 
   it("seeds an agent group's permissions in the form the index stores them", async () => {

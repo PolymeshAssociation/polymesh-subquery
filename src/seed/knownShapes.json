@@ -25,6 +25,10 @@
     "[[\"[u8;12]\",\"u64\"],\"Bytes\",[\"Blake2_128Concat\",\"Twox64Concat\"]]",
     "[[\"[u8;16]\",\"u64\"],\"Bytes\",[\"Blake2_128Concat\",\"Twox64Concat\"]]"
   ],
+  "asset.assetMetadataLocalSpecs": [
+    "[[\"[u8;12]\",\"u64\"],\"{\\\"url\\\":\\\"Option<Bytes>\\\",\\\"description\\\":\\\"Option<Bytes>\\\",\\\"typeDef\\\":\\\"Option<Bytes>\\\"}\",[\"Blake2_128Concat\",\"Twox64Concat\"]]",
+    "[[\"[u8;16]\",\"u64\"],\"{\\\"url\\\":\\\"Option<Bytes>\\\",\\\"description\\\":\\\"Option<Bytes>\\\",\\\"typeDef\\\":\\\"Option<Bytes>\\\"}\",[\"Blake2_128Concat\",\"Twox64Concat\"]]"
+  ],
   "asset.assetMetadataValueDetails": [
     "[[\"[u8;12]\",\"{\\\"_enum\\\":{\\\"Global\\\":\\\"u64\\\",\\\"Local\\\":\\\"u64\\\"}}\"],\"{\\\"expire\\\":\\\"Option<u64>\\\",\\\"lockStatus\\\":\\\"PolymeshPrimitivesAssetMetadataAssetMetadataLockStatus\\\"}\",[\"Blake2_128Concat\",\"Twox64Concat\"]]",
     "[[\"[u8;16]\",\"{\\\"_enum\\\":{\\\"Global\\\":\\\"u64\\\",\\\"Local\\\":\\\"u64\\\"}}\"],\"{\\\"expire\\\":\\\"Option<u64>\\\",\\\"lockStatus\\\":\\\"PolymeshPrimitivesAssetMetadataAssetMetadataLockStatus\\\"}\",[\"Blake2_128Concat\",\"Twox64Concat\"]]"

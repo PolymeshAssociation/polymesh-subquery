@@ -20,13 +20,14 @@ import { CallIdEnum, MetadataScope, MultiSigProposal, SingleProposal } from '../
 import { blockEvents } from '../../../utils/blockEvents';
 import { UTILITY_BATCHES } from '../../../utils/calls';
 
-export type MetadataKey = { scope: MetadataScope; keyId: string };
+/** A metadata key as the chain names it: its scope, and its number within that scope */
+export type KeyRef = { scope: MetadataScope; keyId: string };
 
 /**
  * `{ Local: n } | { Global: n }`: a key's `toJSON()`, or its canonical encoding as a multisig
  * proposal stores it, whose variant is capitalised and whose id is a decimal string.
  */
-export const parseMetadataKey = (raw: unknown): MetadataKey | undefined => {
+export const parseMetadataKey = (raw: unknown): KeyRef | undefined => {
   const rec = raw as Record<string, number | string> | null;
   const keyId = (id: number | string): string => `${id}`;
   if (rec && ('local' in rec || 'Local' in rec)) {
@@ -50,7 +51,7 @@ const sameAsset = (a?: string, b?: string): boolean =>
  * it still consumes its events, which is what keeps the walk aligned.
  */
 export type CallNode =
-  | { kind: 'set'; asset: string | undefined; key: MetadataKey | undefined }
+  | { kind: 'set'; asset: string | undefined; key: KeyRef | undefined }
   | { kind: 'registerAndSet' }
   | { kind: 'batch'; calls: CallNode[] }
   | { kind: 'wrap'; closer?: string; call: CallNode }
@@ -265,7 +266,7 @@ export const toCallNode = async (call: RawCall | undefined): Promise<CallNode> =
 /** One of the extrinsic's own events, flattened to what the walk reads. */
 type WalkEvent = { idx: number; name: string; data: unknown[] };
 
-type WalkState = { events: WalkEvent[]; i: number; keys: Map<number, MetadataKey> };
+type WalkState = { events: WalkEvent[]; i: number; keys: Map<number, KeyRef> };
 
 /**
  * Events that close a dispatched call. Reaching one means the call being walked produced no
@@ -290,7 +291,7 @@ const SET_EVENTS = new Set(['asset.SetAssetMetadataValue', 'asset.SetAssetMetada
 const REGISTER_LOCAL = 'asset.RegisterAssetMetadataLocalType';
 
 /** `RegisterAssetMetadataLocalType(did, assetId, name, localKeyId, spec)`. */
-const registeredKeyFrom = (event: WalkEvent): MetadataKey | undefined => {
+const registeredKeyFrom = (event: WalkEvent): KeyRef | undefined => {
   const keyId = asText(event.data[3]);
   return keyId === undefined ? undefined : { scope: MetadataScope.Local, keyId };
 };
@@ -300,7 +301,7 @@ const registeredKeyFrom = (event: WalkEvent): MetadataKey | undefined => {
  * keeps the following calls aligned, and claims any set event it is responsible for.
  */
 const walkLeaf = (node: CallNode, state: WalkState, end: number): boolean => {
-  let registered: MetadataKey | undefined;
+  let registered: KeyRef | undefined;
 
   for (; state.i < end && !CLOSERS.has(state.events[state.i].name); state.i += 1) {
     const event = state.events[state.i];
@@ -537,11 +538,9 @@ const extrinsicEvents = (event: SubstrateEvent, extrinsicIdx: number): WalkEvent
  * Handlers run once per event, so the extrinsic is walked once and the result reused for its
  * remaining events. A single entry is enough: an extrinsic's events are indexed consecutively.
  */
-let walkCache: { id: string; keys: Map<number, MetadataKey> | undefined } | undefined;
+let walkCache: { id: string; keys: Map<number, KeyRef> | undefined } | undefined;
 
-export const resolveMetadataKey = async (
-  event: SubstrateEvent
-): Promise<MetadataKey | undefined> => {
+export const resolveMetadataKey = async (event: SubstrateEvent): Promise<KeyRef | undefined> => {
   const extrinsic = event.extrinsic;
   if (!extrinsic) {
     return undefined;

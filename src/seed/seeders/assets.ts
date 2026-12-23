@@ -1,12 +1,10 @@
 import { Codec } from '@polkadot/types/types';
-import { detailFrom, metadataSpecText } from '../../mappings/entities/assets/mapAssetMetadata';
 import {
   isStoredSchedule,
   ParsedSchedule,
   StoredScheduleJson,
   storedScheduleFields,
 } from '../../mappings/entities/assets/mapCheckpoint';
-import { MetadataKey, parseMetadataKey } from '../../mappings/entities/assets/metadataKeyResolver';
 import {
   AgentGroup,
   AgentGroupMembership,
@@ -14,12 +12,9 @@ import {
   AssetAgent,
   AssetDocument,
   AssetMandatoryMediator,
-  AssetMetadata,
   Checkpoint,
   CheckpointSchedule,
   CustomAssetType,
-  GlobalMetadataKey,
-  MetadataScope,
   TickerReservation,
 } from '../../types';
 import {
@@ -43,7 +38,8 @@ import { assetIdOf, assetIds, identityHoldings } from './assetKeys';
 import { canonicalExtrinsicPermissions, Subset } from '../../utils/permissions';
 import { requiredText, storedText } from '../../utils/text';
 
-const created = (ctx: SeedContext) => ({
+/** The provenance of every seeded row: the seed's event */
+export const created = (ctx: SeedContext) => ({
   createdEventId: ctx.eventId,
   updatedEventId: ctx.eventId,
 });
@@ -52,7 +48,7 @@ const created = (ctx: SeedContext) => ({
  * The rows `build` makes of each entry of an item keyed by asset, a page at a time; `assetArg` is
  * the key argument that names the asset.
  */
-async function* byAsset<T>(
+export async function* byAsset<T>(
   snap: ChainSnapshot,
   item: StorageRef,
   build: (entry: Entry & { value: Codec }, assetId: string) => T[],
@@ -292,97 +288,6 @@ export const assetDocumentSeeder: Seeder<AssetDocument> = {
         ...created(ctx),
       }),
     ]),
-};
-
-export const globalMetadataKeySeeder: Seeder<GlobalMetadataKey> = {
-  entity: 'GlobalMetadataKey',
-  reads: ['asset.assetMetadataGlobalKeyToName', 'asset.assetMetadataGlobalSpecs'],
-  async *rows(snap, ctx) {
-    const specs = await snap.map('asset.assetMetadataGlobalSpecs');
-    for await (const page of snap.pages('asset.assetMetadataGlobalKeyToName')) {
-      yield page.flatMap(({ args, value }) => {
-        const id = args[0].toString();
-        const spec = specs.get(id)?.value;
-        return value
-          ? [
-              GlobalMetadataKey.create({
-                id,
-                name: requiredText(value, 'a global metadata key name'),
-                spec: spec ? metadataSpecText(spec) : undefined,
-                ...created(ctx),
-              }),
-            ]
-          : [];
-      });
-    }
-  },
-};
-
-/**
- * An asset's metadata entry: a value with its lock and expiry, named by its local key or the
- * global key map. A local key registered with no value has a row, as registering it gives it one;
- * a global key has one only where the asset holds a value for it.
- */
-export const assetMetadataSeeder: Seeder<AssetMetadata> = {
-  entity: 'AssetMetadata',
-  reads: [
-    'asset.assetMetadataLocalKeyToName',
-    'asset.assetMetadataGlobalKeyToName',
-    'asset.assetMetadataValues',
-    'asset.assetMetadataValueDetails',
-  ],
-  async *rows(snap, ctx) {
-    const [localNames, globalNames, details] = await Promise.all([
-      snap.map('asset.assetMetadataLocalKeyToName'),
-      snap.map('asset.assetMetadataGlobalKeyToName'),
-      snap.map('asset.assetMetadataValueDetails'),
-    ]);
-    const row = (
-      assetId: string,
-      key: MetadataKey,
-      name?: Codec,
-      value?: Codec,
-      detail?: Codec
-    ) => {
-      const { isLocked, lockedUntil, expiry } = detailFrom(detail?.toJSON());
-      return AssetMetadata.create({
-        id: `${assetId}/${key.scope}/${key.keyId}`,
-        assetId,
-        scope: key.scope,
-        keyId: key.keyId,
-        name: storedText(name),
-        value: storedText(value),
-        isLocked,
-        lockedUntil,
-        expiry,
-        ...created(ctx),
-      });
-    };
-    const valued = new Set<string>();
-
-    yield* byAsset(snap, 'asset.assetMetadataValues', ({ args, value }, assetId) => {
-      const key = parseMetadataKey(args[1].toJSON());
-      if (!key) {
-        return [];
-      }
-      const assetKey = args[0].toString();
-      valued.add(`${assetKey}/${key.scope}/${key.keyId}`);
-      const name =
-        key.scope === MetadataScope.Local
-          ? localNames.get(`${assetKey}/${key.keyId}`)?.value
-          : globalNames.get(key.keyId)?.value;
-      return [
-        row(assetId, key, name, value, details.get(`${assetKey}/${args[1].toString()}`)?.value),
-      ];
-    });
-
-    yield await pageRows([...localNames.values()], async ({ args, value }) => {
-      const keyId = args[1].toString();
-      return value && !valued.has(`${args[0].toString()}/${MetadataScope.Local}/${keyId}`)
-        ? [row(await assetIdOf(args[0]), { scope: MetadataScope.Local, keyId }, value)]
-        : [];
-    });
-  },
 };
 
 export const agentGroupSeeder: Seeder<AgentGroup> = {
