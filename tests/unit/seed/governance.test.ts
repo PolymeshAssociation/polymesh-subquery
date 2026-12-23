@@ -228,7 +228,7 @@ describe('from 8.0', () => {
       ownerId: OWNER,
       state: 'Pending',
       url: 'https://pip',
-      expiresAt: 900,
+      expiresAt: '900',
       totalAyeWeight: '3000',
     });
     expect(rows('Proposal')['0000000006']).toMatchObject({ state: 'Scheduled' });

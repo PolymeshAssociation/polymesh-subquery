@@ -29,9 +29,14 @@ describe('the PIP lifecycle beyond creation and votes', () => {
     const db = seeded(4);
 
     await handlePipSkipped(pipsEvent('PipSkipped', [TEST_DID, 4, 2]));
-    await handleExecutionScheduled(pipsEvent('ExecutionScheduled', [TEST_DID, 4, 900], 1));
+    await handleExecutionScheduled(
+      pipsEvent('ExecutionScheduled', [TEST_DID, 4, 4_294_967_295], 1)
+    );
 
-    expect(db.Proposal[pip(4)]).toMatchObject({ skippedCount: 2, executionScheduledAt: 900 });
+    expect(db.Proposal[pip(4)]).toMatchObject({
+      skippedCount: 2,
+      executionScheduledAt: BigInt(4_294_967_295),
+    });
   });
 
   /**
@@ -46,7 +51,7 @@ describe('the PIP lifecycle beyond creation and votes', () => {
     const created = (expiry: 'scheduled' | 'none') => {
       const records = [
         ...(expiry === 'scheduled'
-          ? [inExtrinsic('pips', 'ExpiryScheduled', [TEST_DID, 4, 1200])]
+          ? [inExtrinsic('pips', 'ExpiryScheduled', [TEST_DID, 4, 4_294_967_295])]
           : []),
         inExtrinsic('pips', 'ProposalCreated', []),
       ];
@@ -72,7 +77,7 @@ describe('the PIP lifecycle beyond creation and votes', () => {
 
       await handleProposalCreated(created('scheduled'));
 
-      expect(db.Proposal[pip(4)].expiresAt).toBe(1200);
+      expect(db.Proposal[pip(4)].expiresAt).toBe(BigInt(4_294_967_295));
     });
 
     it('leaves it unset for a PIP with no scheduled expiry', async () => {

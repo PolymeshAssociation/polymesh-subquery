@@ -28,7 +28,7 @@ const processPipId = (rawPipId: Codec): string => padNumericId(getTextValue(rawP
  * earlier in the same extrinsic, before its PIP exists. Nothing is scheduled for a PIP without an
  * expiry, and `ExpirySchedulingFailed` replaces it when the scheduler refuses.
  */
-const scheduledExpiry = (event: SubstrateEvent, pipId: string): number | undefined => {
+const scheduledExpiry = (event: SubstrateEvent, pipId: string): bigint | undefined => {
   const records = blockEvents(event.block);
   const phase = records[event.idx]?.phase.toString();
 
@@ -36,7 +36,7 @@ const scheduledExpiry = (event: SubstrateEvent, pipId: string): number | undefin
     const { section, method, data } = records[i].event;
 
     if (section === 'pips' && method === 'ExpiryScheduled' && processPipId(data[1]) === pipId) {
-      return getNumberValue(data[2]);
+      return getBigIntValue(data[2]);
     }
   }
 
@@ -222,7 +222,7 @@ export const handleExecutionScheduled = async (event: SubstrateEvent): Promise<v
   const [, rawPipId, rawBlock] = extractArgs(event).params;
 
   await updateProposal(rawPipId, event, proposal => {
-    proposal.executionScheduledAt = getNumberValue(rawBlock);
+    proposal.executionScheduledAt = getBigIntValue(rawBlock);
   });
 };
 

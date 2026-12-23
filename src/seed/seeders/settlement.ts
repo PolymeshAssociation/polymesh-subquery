@@ -17,7 +17,7 @@ import {
   Venue,
 } from '../../types';
 import { isObject, memberOf, variantOf } from '../../utils/codec';
-import { getDateValue, padNumericId } from '../../utils/common';
+import { dateOfMoment, getDateValue, padNumericId } from '../../utils/common';
 import { accountHolder, meshPortfolioToAssetHolder, portfolioHolder } from '../../utils/portfolios';
 import {
   getLegsValue,
@@ -268,9 +268,9 @@ const mediatorAffirmation = (
   if (variantOf(json) === 'affirmed') {
     row.status = AffirmStatusEnum.Affirmed;
     const { expiry } = (isObject(json) ? Object.values(json)[0] : {}) as {
-      expiry?: number | null;
+      expiry?: number | string | null;
     };
-    row.expiry = expiry ? new Date(Number(expiry)) : undefined;
+    row.expiry = expiry ? dateOfMoment(expiry) : undefined;
   }
   return row;
 };

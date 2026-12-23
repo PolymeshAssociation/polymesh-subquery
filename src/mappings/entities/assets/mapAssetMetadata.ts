@@ -8,7 +8,13 @@ import {
   GlobalMetadataKey,
   MetadataScope,
 } from '../../../types';
-import { getAssetId, getAssetType, getNumberValue, getTextValue } from '../../../utils';
+import {
+  dateOfMoment,
+  getAssetId,
+  getAssetType,
+  getNumberValue,
+  getTextValue,
+} from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
 import { UnexpectedShapeError } from '../../../utils/codec';
 import { encodeValue } from '../../args/encode';
@@ -32,7 +38,7 @@ interface ValueDetail {
  * the value becomes editable again.
  */
 export const detailFrom = (rawDetail: unknown): ValueDetail => {
-  const detail = rawDetail as { expire?: number | null; lockStatus?: unknown } | null;
+  const detail = rawDetail as { expire?: number | string | null; lockStatus?: unknown } | null;
   if (!detail) {
     return { isLocked: false, lockedUntil: undefined, expiry: undefined };
   }
@@ -42,8 +48,8 @@ export const detailFrom = (rawDetail: unknown): ValueDetail => {
     lock && typeof lock === 'object'
       ? (lock as { lockedUntil?: number | string }).lockedUntil
       : undefined;
-  const lockedUntil = until !== undefined && until !== null ? new Date(Number(until)) : undefined;
-  const expiry = detail.expire ? new Date(Number(detail.expire)) : undefined;
+  const lockedUntil = until !== undefined && until !== null ? dateOfMoment(until) : undefined;
+  const expiry = detail.expire ? dateOfMoment(detail.expire) : undefined;
   return { isLocked, lockedUntil, expiry };
 };
 

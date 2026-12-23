@@ -4,6 +4,7 @@ import { decodeEvent } from '../../../decode';
 import { AnomalyKind, Instruction, InstructionEvent, Leg } from '../../../types';
 import {
   addIfNotIncludes,
+  getBigIntValue,
   getDateValue,
   getErrorDetails,
   getLegsValue,
@@ -764,7 +765,7 @@ export const handleReceiptClaimed = async (event: SubstrateEvent): Promise<void>
   const instructionId = processInstructionId(rawInstructionId);
   const legId = getNumberValue(rawLegId);
   const signer = getTextValue(rawSigner);
-  const uid = getNumberValue(rawReceiptUid);
+  const uid = getBigIntValue(rawReceiptUid);
 
   const receipt = OffChainReceipt.create({
     id: `${signer}/${uid}`,

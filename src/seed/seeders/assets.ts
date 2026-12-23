@@ -30,7 +30,13 @@ import {
   getSecurityIdentifiers,
 } from '../../utils/assets';
 import { jsonOf, memberOf } from '../../utils/codec';
-import { getBigIntValue, getBooleanValue, getTextValue, hexToString } from '../../utils/common';
+import {
+  dateOfMoment,
+  getBigIntValue,
+  getBooleanValue,
+  getTextValue,
+  hexToString,
+} from '../../utils/common';
 import { pageRows, SeedContext, Seeder } from '../seeder';
 import { ChainSnapshot, Entry, StorageRef } from '../snapshot';
 import { assetIdOf, assetIds, identityHoldings } from './assetKeys';
@@ -251,13 +257,16 @@ export const tickerReservationSeeder: Seeder<TickerReservation> = {
         }
         const key = args[0].toString();
         const ticker = hexToString(key);
-        const { owner, expiry } = value.toJSON() as { owner: string; expiry: number | null };
+        const { owner, expiry } = value.toJSON() as {
+          owner: string;
+          expiry: number | string | null;
+        };
         return [
           TickerReservation.create({
             id: ticker,
             ticker,
             identityId: owner,
-            expiry: expiry === null || expiry === undefined ? undefined : new Date(Number(expiry)),
+            expiry: expiry === null || expiry === undefined ? undefined : dateOfMoment(expiry),
             assetId: await reservedAsset(key),
             ...created(ctx),
           }),
@@ -476,9 +485,9 @@ export const checkpointScheduleSeeder: Seeder<CheckpointSchedule> = {
       : byAsset(snap, 'checkpoint.scheduledCheckpoints', ({ args, value }, assetId) => [
           scheduleRow(assetId, {
             scheduleId: Number(args[1].toString()),
-            scheduledCheckpoints: ((value.toJSON() as { pending?: number[] }).pending ?? []).map(
-              moment => new Date(moment)
-            ),
+            scheduledCheckpoints: (
+              (value.toJSON() as { pending?: (number | string)[] }).pending ?? []
+            ).map(dateOfMoment),
           }),
         ]);
   },

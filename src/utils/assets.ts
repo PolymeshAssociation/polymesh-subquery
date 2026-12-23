@@ -6,6 +6,7 @@ import { AnomalyKind, Asset, AssetDocument, CustomAssetType, SecurityIdentifier 
 import { recordAnomaly } from './anomaly';
 import {
   coerceHexToString,
+  dateOfMoment,
   extractString,
   extractValue,
   getNumberValue,
@@ -98,7 +99,7 @@ export const getDocValue = (
   let filedAt;
   const filingDate = extractString(document, 'filing_date');
   if (filingDate) {
-    filedAt = new Date(filingDate);
+    filedAt = dateOfMoment(filingDate);
   }
 
   return {
