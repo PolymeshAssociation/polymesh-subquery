@@ -255,14 +255,14 @@ export const getSettlementTypeDetails = (
   if (type === InstructionTypeEnum.SettleManual) {
     return {
       type,
-      endAfterBlock: Number(value),
+      endAfterBlock: BigInt(value),
     };
   }
 
   if (type === InstructionTypeEnum.SettleOnBlock) {
     return {
       type,
-      endBlock: Number(value),
+      endBlock: BigInt(value),
     };
   }
 

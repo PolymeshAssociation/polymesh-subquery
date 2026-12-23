@@ -2718,9 +2718,9 @@ type Instruction @entity {
   venue: Venue @index(unique: false)
   type: InstructionTypeEnum!
   "`endBlock` is applicable only when `type` is `SettleOnBlock`"
-  endBlock: Int
+  endBlock: BigInt
   "`endAfterBlock` is applicable only when `type` is `SettleManual`"
-  endAfterBlock: Int
+  endAfterBlock: BigInt
   """
   The trade date, as reported by the chain. UTC, but serialised with no timezone
   marker: a consumer receives `"2021-11-05T13:56:36"` and `new Date(...)` parses it
@@ -2814,7 +2814,7 @@ Represents an off chain receipt
 """
 type OffChainReceipt @entity {
   id: ID!
-  uid: Int! @index(unique: false)
+  uid: BigInt! @index(unique: false)
   signer: Account!
   leg: Leg
   metadata: String

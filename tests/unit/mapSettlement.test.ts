@@ -7,6 +7,7 @@ import {
   handleReceiptClaimed,
 } from '../../src/mappings/entities/settlements/mapSettlement';
 import { AffirmStatusEnum, InstructionEventEnum } from '../../src/types';
+import { getSettlementTypeDetails } from '../../src/utils/settlements';
 import { codec, MockDb, mockStore, tupleEvent } from './helpers';
 
 describe('instruction creation routing', () => {
@@ -21,6 +22,18 @@ describe('instruction creation routing', () => {
     expect(routed).toEqual(
       expect.arrayContaining(['settlement.InstructionCreated', 'settlement.InstructionV2Created'])
     );
+  });
+});
+
+/** The chain's block number is a `u32`, and it takes any value for a manual settlement */
+describe('the block an instruction settles at', () => {
+  const LAST_BLOCK = 4_294_967_295;
+
+  it.each([
+    ['settleOnBlock', { type: 'SettleOnBlock', endBlock: BigInt(LAST_BLOCK) }],
+    ['settleManual', { type: 'SettleManual', endAfterBlock: BigInt(LAST_BLOCK) }],
+  ])('is stored whole for %s', (type, expected) => {
+    expect(getSettlementTypeDetails(codec({ [type]: LAST_BLOCK }) as never)).toEqual(expected);
   });
 });
 
@@ -168,7 +181,7 @@ describe('mediator withdrawals and off-chain receipts', () => {
 
     const blockEventId = '0000001000/0000000005';
     expect(db.OffChainReceipt[`${SIGNER}/7`]).toMatchObject({
-      uid: 7,
+      uid: BigInt(7),
       signerId: SIGNER,
       legId: `${INSTRUCTION}/3`,
       metadata: '0xabcd',
@@ -195,6 +208,29 @@ describe('mediator withdrawals and off-chain receipts', () => {
       isMediator: false,
     });
   });
+
+  it.each(['1798010772845', '9007199254740993', '18446744073709551615'])(
+    'ReceiptClaimed keeps every digit of receipt number %s',
+    async uid => {
+      await handleReceiptClaimed(
+        tupleEvent({
+          section: 'settlement',
+          method: 'ReceiptClaimed',
+          data: [codec(CALLER), codec(42), codec(3), codec(uid), codec(SIGNER), codec(null)],
+          idx: 5,
+        })
+      );
+
+      const receiptId = `${SIGNER}/${uid}`;
+      expect(db.OffChainReceipt[receiptId].uid).toBe(BigInt(uid));
+      expect(
+        db.InstructionAffirmation[`${INSTRUCTION}/${CALLER}/false/${receiptId}`].offChainReceiptId
+      ).toBe(receiptId);
+      expect(db.InstructionEvent['0000001000/0000000005/receipt/3'].offChainReceiptId).toBe(
+        receiptId
+      );
+    }
+  );
 
   it('ReceiptClaimed keeps the party the instruction already has', async () => {
     const partyId = `${INSTRUCTION}/${CALLER}/false`;
