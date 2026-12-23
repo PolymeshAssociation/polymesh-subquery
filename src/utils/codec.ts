@@ -26,6 +26,10 @@ const describe = (value: unknown): string => {
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+/** Whether `json` is a chain moment: a number, or hex text once it outgrows what JSON holds exactly */
+export const isMoment = (json: unknown): json is number | string =>
+  typeof json === 'number' || (typeof json === 'string' && /^0x[\da-f]+$/i.test(json));
+
 /** An enum's variant, lower-cased, whether its JSON is the bare name or `{ variant: value }` */
 export const variantOf = (json: unknown): string => {
   if (typeof json === 'string') {

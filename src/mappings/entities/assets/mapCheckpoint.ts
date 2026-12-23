@@ -2,6 +2,7 @@ import { SubstrateEvent } from '@subql/types';
 import { DecodedEvent, decodeEvent, V6 } from '../../../decode';
 import { AnomalyKind, Checkpoint, CheckpointSchedule } from '../../../types';
 import {
+  dateOfMoment,
   getAssetId,
   getBigIntValue,
   getDateValue,
@@ -10,7 +11,7 @@ import {
 } from '../../../utils';
 import { recordAnomaly } from '../../../utils/anomaly';
 import { extractArgs, getOrAnomaly } from '../common';
-import { isObject, jsonOf } from '../../../utils/codec';
+import { isMoment, isObject, jsonOf } from '../../../utils/codec';
 
 export interface ParsedSchedule {
   scheduleId: number;
@@ -27,7 +28,7 @@ export interface StoredScheduleJson {
 }
 
 interface ScheduleCheckpointsJson {
-  pending: number[];
+  pending: (number | string)[];
 }
 
 export const isStoredSchedule = (json: unknown): json is StoredScheduleJson =>
@@ -40,9 +41,7 @@ export const isStoredSchedule = (json: unknown): json is StoredScheduleJson =>
   isObject(json.schedule.period);
 
 const isScheduleCheckpoints = (json: unknown): json is ScheduleCheckpointsJson =>
-  isObject(json) &&
-  Array.isArray(json.pending) &&
-  json.pending.every(moment => typeof moment === 'number');
+  isObject(json) && Array.isArray(json.pending) && json.pending.every(isMoment);
 
 /** A pre-v6 schedule's row fields, as its event and the chain's `checkpoint.schedules` hold it */
 export const storedScheduleFields = (stored: StoredScheduleJson): ParsedSchedule => ({
@@ -67,7 +66,7 @@ export const parseSchedule = (decoded: DecodedEvent, specVersion: number): Parse
 
   return {
     scheduleId: getNumberValue(decoded.scheduleId),
-    scheduledCheckpoints: pending.map(moment => new Date(moment)),
+    scheduledCheckpoints: pending.map(dateOfMoment),
   };
 };
 

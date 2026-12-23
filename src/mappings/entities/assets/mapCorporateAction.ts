@@ -2,7 +2,13 @@ import { Codec } from '@polkadot/types/types';
 import { SubstrateBlock, SubstrateEvent } from '@subql/types';
 import { decodeEvent } from '../../../decode';
 import { CorporateAction, CorporateActionKind, DidTax, TargetTreatment } from '../../../types';
-import { extractNumber, extractString, extractValue, getCaIdValue } from '../../../utils';
+import {
+  dateOfMoment,
+  extractNumber,
+  extractString,
+  extractValue,
+  getCaIdValue,
+} from '../../../utils';
 import { extractArgs, getOrAnomaly, toEnum } from '../common';
 import { storedText } from '../../../utils/text';
 
@@ -16,7 +22,7 @@ import { storedText } from '../../../utils/text';
  * `Existing(CheckpointId)`.
  */
 interface RawRecordDate {
-  date: number;
+  date: number | string;
   checkpoint?: { existing?: number; Existing?: number } | string | null;
 }
 
@@ -91,7 +97,7 @@ export const corporateActionRow = (
       eventIdx,
     }),
     declarationDate: new Date(ca.declDate),
-    recordDate: ca.recordDate ? new Date(ca.recordDate.date) : undefined,
+    recordDate: ca.recordDate ? dateOfMoment(ca.recordDate.date) : undefined,
     checkpointId: existingCheckpointId(assetId, ca.recordDate),
     details,
     targetIdentities: ca.targets.identities,
@@ -168,7 +174,7 @@ export const handleRecordDateChanged = async (event: SubstrateEvent): Promise<vo
     return;
   }
 
-  corporateAction.recordDate = ca.recordDate ? new Date(ca.recordDate.date) : undefined;
+  corporateAction.recordDate = ca.recordDate ? dateOfMoment(ca.recordDate.date) : undefined;
   corporateAction.checkpointId = existingCheckpointId(assetId, ca.recordDate);
   corporateAction.updatedEventId = blockEventId;
 
