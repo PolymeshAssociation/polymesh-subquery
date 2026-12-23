@@ -23,7 +23,13 @@ import {
 import { encodeAddress } from '@polkadot/util-crypto';
 import { codecBytes } from '../../utils/bytes';
 import { isObject, memberOf, optionOf, variantOf } from '../../utils/codec';
-import { getFirstKeyFromJson, getTextValue, is7xChain, padNumericId } from '../../utils/common';
+import {
+  getBigIntValue,
+  getFirstKeyFromJson,
+  getTextValue,
+  is7xChain,
+  padNumericId,
+} from '../../utils/common';
 import { getMultiSigSigner } from '../../utils/multisigs';
 import { getProposerValue } from '../../utils/proposals';
 import { pagesOf, SeedContext, Seeder } from '../seeder';
@@ -429,6 +435,7 @@ export const proposalSeeder: Seeder<Proposal> = {
           | undefined;
         const state = states.get(id)?.value ?? (value && memberOf(value, 'state'));
         const snapshotted = queued.has(id);
+        const scheduled = schedules.get(id)?.value;
         return [
           Proposal.create({
             id: padNumericId(id),
@@ -442,10 +449,8 @@ export const proposalSeeder: Seeder<Proposal> = {
             skippedCount: skips.get(id)?.value
               ? Number(skips.get(id)?.value?.toString())
               : undefined,
-            executionScheduledAt: schedules.get(id)?.value
-              ? Number(schedules.get(id)?.value?.toString())
-              : undefined,
-            expiresAt: expiry?.some ?? undefined,
+            executionScheduledAt: scheduled ? getBigIntValue(scheduled) : undefined,
+            expiresAt: typeof expiry?.some === 'number' ? BigInt(expiry.some) : undefined,
             totalAyeWeight: BigInt(totals?.ayesStake ?? 0),
             totalNayWeight: BigInt(totals?.naysStake ?? 0),
             ...created(ctx),
