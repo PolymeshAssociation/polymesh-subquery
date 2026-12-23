@@ -3383,6 +3383,8 @@ type Nft @entity {
   nftId: BigInt!
   "The holding the token is in, which names its portfolio or account and identity. Null once burned; the redemption's `AssetTransaction` keeps where it was burned from"
   holding: Holding
+  "The values the token was minted with, such as its image and traits: one for each of its collection's keys"
+  metadata: [NftMetadata!] @derivedFrom(field: "nft")
   "Approvals to move this token"
   approvals: [NftApproval!] @derivedFrom(field: "nft")
   createdEvent: Event!
@@ -3502,6 +3504,8 @@ type Asset @entity {
   ticker: String
   name: String
   isNftCollection: Boolean!
+  "the chain's own id of the asset's NFT collection; null when it has none"
+  nftCollectionId: BigInt @index(unique: false)
   "The asset type's name. Null while the asset names a custom type no one has registered, which the chain allows for an NFT type; `customTypeId` then holds the id"
   type: String
   "The custom type the asset names; null for a built-in type. `customTypeId` can name a type that isn't registered, and this is null until it is"
@@ -3520,6 +3524,10 @@ type Asset @entity {
   metadata: [AssetMetadata!]! @derivedFrom(field: "asset")
   "The metadata keys registered for this asset alone; global keys are in none"
   metadataKeys: [MetadataKey!]! @derivedFrom(field: "asset")
+  "For an NFT collection, the keys each of its tokens is minted with a value for"
+  collectionKeys: [NftCollectionKey!]! @derivedFrom(field: "asset")
+  "For an NFT collection, its tokens' metadata values. Filter by key and value to find tokens by a trait"
+  nftMetadata: [NftMetadata!]! @derivedFrom(field: "asset")
   "for a fungible asset, `asset.assets(id).totalSupply`; for an NFT collection, the number of NFTs in existence, `nft.nftsInCollection(id)` (the chain's `totalSupply` is 0 for a collection)"
   totalSupply: BigInt!
   totalTransfers: BigInt!
@@ -3655,6 +3663,44 @@ type MetadataKey @entity {
   typeDef: String
   "What each asset has set for the key"
   assetValues: [AssetMetadata!] @derivedFrom(field: "key")
+  "The NFT collections whose tokens must each have a value for the key"
+  collectionKeys: [NftCollectionKey!] @derivedFrom(field: "key")
+  "Each token's value for the key"
+  nftValues: [NftMetadata!] @derivedFrom(field: "key")
+  createdEvent: Event!
+  updatedEvent: Event!
+}
+
+"""
+A metadata key every token of an NFT collection is minted with a value for. The keys are chosen when
+the collection is created and never change.
+"""
+type NftCollectionKey @entity {
+  id: ID! # assetId/scope/keyId
+  "The collection"
+  asset: Asset!
+  "`keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  createdEvent: Event!
+  updatedEvent: Event!
+}
+
+"""
+A token's value for one of its collection's keys, such as its image or a trait. It is set when the
+token is minted, never changes, and stays once the token is burned. A token has none when its
+collection has no keys, when it was burned in the block that minted it, or when its values could not
+be read. A token with no image or URI of its own may use the collection's, in `Asset.metadata`.
+"""
+type NftMetadata @entity @compositeIndexes(fields: [["asset", "key"]]) {
+  id: ID! # assetId/padId(nftId)/scope/keyId
+  "The token. `nftId` is the `Nft` row's id, not the token's number"
+  nft: Nft!
+  "The token's collection"
+  asset: Asset!
+  "`keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  "The value as text, or 0x-prefixed hex when it is not text; may be empty. Not indexed, so filter by `assetId` and `keyId` with it"
+  value: String!
   createdEvent: Event!
   updatedEvent: Event!
 }

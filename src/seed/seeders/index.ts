@@ -52,7 +52,12 @@ import {
   proposalVoteSeeder,
   subsidySeeder,
 } from './governance';
-import { assetMetadataSeeder, metadataKeySeeder } from './metadata';
+import {
+  assetMetadataSeeder,
+  metadataKeySeeder,
+  nftCollectionKeySeeder,
+  nftMetadataSeeder,
+} from './metadata';
 import { eraSeeder, validatorEraSeeder } from './staking';
 import {
   confidentialAccountAssetSeeder,
@@ -81,6 +86,7 @@ export const SEEDERS: Seeder[] = [
   accountBalanceSeeder,
   customAssetTypeSeeder,
   assetSeeder,
+  nftCollectionKeySeeder,
   tickerReservationSeeder,
   assetDocumentSeeder,
   metadataKeySeeder,
@@ -102,6 +108,7 @@ export const SEEDERS: Seeder[] = [
   holdingSeeder,
   assetHolderSeeder,
   nftSeeder,
+  nftMetadataSeeder,
   assetAllowanceSeeder,
   nftApprovalSeeder,
   nftOperatorApprovalSeeder,

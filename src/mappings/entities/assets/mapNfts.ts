@@ -20,6 +20,7 @@ import { recordAnomaly } from '../../../utils/anomaly';
 import { blockEvents } from '../../../utils/blockEvents';
 import { extractArgs, getAsset } from './../common';
 import { applyNftCountDelta, createAssetTransaction, getHolding } from './mapAsset';
+import { collectionKeyRows, mintedMetadata } from './nftMetadata';
 import { memoText } from '../../../utils/text';
 import { isObject } from '../../../utils/codec';
 
@@ -178,13 +179,19 @@ const transferDetails = (value: unknown): { instructionId?: string; instructionM
 
 export const handleNftCollectionCreated = async (event: SubstrateEvent): Promise<void> => {
   const { block, blockEventId } = extractArgs(event);
-  const { assetId: rawAssetId } = decodeEvent(event);
+  const { assetId: rawAssetId, collectionId: rawCollectionId } = decodeEvent(event);
   const assetId = await getAssetId(rawAssetId, block);
   const asset = await getAsset(assetId, event);
+  const collectionId = BigInt(getNumberValue(rawCollectionId));
+  const keys = await collectionKeyRows(event, assetId, collectionId);
 
   asset.isNftCollection = true;
+  asset.nftCollectionId = collectionId;
   asset.updatedEventId = blockEventId;
-  return asset.save();
+  await asset.save();
+  if (keys.length) {
+    await store.bulkCreate('NftCollectionKey', keys);
+  }
 };
 
 interface NftSupplyChange {
@@ -195,14 +202,15 @@ interface NftSupplyChange {
   promises: Promise<void>[];
 }
 
-/** Mints tokens into `holder`: supply, the identity rollup, one row per token, and the holding count. */
-const issueNfts = async ({
-  asset,
-  holder,
-  ids,
-  blockEventId,
-  promises,
-}: NftSupplyChange): Promise<void> => {
+/** Mints tokens into `holder`: supply, the identity rollup, each token's row and metadata, and the holding count. */
+const issueNfts = async (
+  event: SubstrateEvent,
+  { asset, holder, ids, blockEventId, promises }: NftSupplyChange
+): Promise<void> => {
+  const metadata = await mintedMetadata(event, asset, ids);
+  if (metadata.length) {
+    promises.push(store.bulkCreate('NftMetadata', metadata));
+  }
   asset.totalSupply += BigInt(ids.length);
 
   promises.push(bulkCreateNfts(ids.map(nftId => mintNft(asset.id, nftId, holder, blockEventId))));
@@ -300,7 +308,7 @@ export const handleNftHoldingsUpdates = async (event: SubstrateEvent): Promise<v
   let eventId: EventIdEnum;
   if (reason === 'issued') {
     eventId = EventIdEnum.IssuedNFT;
-    await issueNfts({
+    await issueNfts(event, {
       asset,
       holder: toHolder ?? portfolioHolder(did, 0),
       ids,
@@ -350,21 +358,14 @@ export const handleNftHoldingsUpdates = async (event: SubstrateEvent): Promise<v
   await Promise.all(promises);
 };
 
-/**
- * The asset a pre-6.0 NFT collection belongs to.
- *
- * Before 6.0 an issuance named the collection, never the ticker, and nothing in the event maps one
- * to the other. The collection's own storage does, so it is read at the block that issued.
- */
-export const assetOfCollection = async (
-  rawCollectionId: Codec,
-  block: SubstrateBlock
-): Promise<string | undefined> => {
-  const collection = (await api.query.nft.collection(getNumberValue(rawCollectionId))).toJSON() as {
-    ticker?: string;
-  } | null;
+/** The asset of an NFT collection, which is all an issuance before 6.0 names */
+export const assetOfCollection = async (rawCollectionId: Codec): Promise<string | undefined> => {
+  const [asset] = await Asset.getByFields(
+    [['nftCollectionId', '=', BigInt(getNumberValue(rawCollectionId))]],
+    { limit: 1, offset: 0 }
+  );
 
-  return collection?.ticker ? getAssetId(collection.ticker, block) : undefined;
+  return asset?.id;
 };
 
 /**
@@ -418,7 +419,7 @@ const applyLegacySupplyChange = async (
   const supplyChange = { asset, holder, ids: [nftId], blockEventId, promises };
 
   if (change === 'issue') {
-    await issueNfts(supplyChange);
+    await issueNfts(event, supplyChange);
   } else {
     await redeemNfts(supplyChange);
   }
@@ -446,14 +447,12 @@ export const handleLegacyNftIssued = async (event: SubstrateEvent): Promise<void
   const { block, eventIdx, moduleId, eventId } = extractArgs(event);
   const { did, collectionId, nftId } = decodeEvent(event);
 
-  const assetId = await assetOfCollection(collectionId, block);
+  const assetId = await assetOfCollection(collectionId);
 
   if (!assetId) {
     await recordAnomaly({
       kind: AnomalyKind.MissingReferencedEntity,
-      detail: `IssuedNFT named NFT collection ${getNumberValue(
-        collectionId
-      )}, which has no asset on chain`,
+      detail: `IssuedNFT named NFT collection ${getNumberValue(collectionId)}, which no asset has`,
       block,
       eventIdx,
       moduleId,

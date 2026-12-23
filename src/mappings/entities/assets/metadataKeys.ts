@@ -12,6 +12,20 @@ export const metadataKeyId = (assetId: string | undefined, { scope, keyId }: Key
 export const assetKeyId = (assetId: string, { scope, keyId }: KeyRef): string =>
   `${assetId}/${scope}/${keyId}`;
 
+/** The scope and number a `MetadataKey` row's id ends with */
+const scopeAndNumber = (metadataKeyRowId: string): [string, string] =>
+  metadataKeyRowId.split('/').slice(-2) as [string, string];
+
+/** The id of a token's value for a key, from the token's and the key's row ids */
+export const nftKeyId = (nftId: string, metadataKeyRowId: string): string =>
+  [nftId, ...scopeAndNumber(metadataKeyRowId)].join('/');
+
+/** A key as the chain's storage takes it, `{ Global: '4' }`, from its `MetadataKey` row's id */
+export const chainKeyOf = (metadataKeyRowId: string): Record<string, string> => {
+  const [scope, keyId] = scopeAndNumber(metadataKeyRowId);
+  return { [scope]: keyId };
+};
+
 /** An `AssetMetadataSpec` as a `MetadataKey` holds it; a field the spec lacks is `undefined` */
 export const specFields = (spec: Codec): Pick<MetadataKey, 'url' | 'description' | 'typeDef'> => ({
   url: bytesText(memberOf(spec, 'url')),

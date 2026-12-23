@@ -158,6 +158,7 @@ const assetRow = (
   const held = [...(views.holdings.get(assetId)?.values() ?? [])];
   const rawTicker = byAssetId ? views.tickers.get(key)?.value?.toString() : key;
   const ids = views.identifiers.get(key)?.value;
+  const collectionId = views.collections.get(key)?.value;
   const compliance = views.compliances.get(key)?.value?.toJSON() as { paused?: boolean } | null;
   // the chain keeps no supply for a collection, and the handlers count the tokens issued
   const tokens = held.reduce((sum, { nftCount }) => sum + BigInt(nftCount), BigInt(0));
@@ -168,6 +169,7 @@ const assetRow = (
     name: storedText(views.names.get(key)?.value),
     ...assetType(views, memberOf(details, 'assetType')),
     isNftCollection: views.collections.has(key),
+    nftCollectionId: collectionId ? getBigIntValue(collectionId) : undefined,
     fundingRound: storedText(views.fundingRounds.get(key)?.value),
     isDivisible: getBooleanValue(memberOf(details, 'divisible')),
     isFrozen: views.frozen.get(key)?.value?.toJSON() === true,

@@ -1,11 +1,26 @@
 import { Codec } from '@polkadot/types/types';
 import { detailFrom } from '../../mappings/entities/assets/mapAssetMetadata';
 import { KeyRef, parseMetadataKey } from '../../mappings/entities/assets/metadataKeyResolver';
-import { assetKeyId, metadataKeyId, specFields } from '../../mappings/entities/assets/metadataKeys';
-import { AssetMetadata, MetadataKey, MetadataScope } from '../../types';
+import {
+  assetKeyId,
+  metadataKeyId,
+  nftKeyId,
+  specFields,
+} from '../../mappings/entities/assets/metadataKeys';
+import { collectionKeysOf } from '../../mappings/entities/assets/nftMetadata';
+import {
+  AssetMetadata,
+  MetadataKey,
+  MetadataScope,
+  NftCollectionKey,
+  NftMetadata,
+} from '../../types';
+import { nftRowId } from '../../utils/common';
 import { bytesText, requiredBytesText } from '../../utils/text';
 import { entryKey } from '../bulk';
 import { SeedContext, Seeder } from '../seeder';
+import { ChainSnapshot } from '../snapshot';
+import { assetIdOf } from './assetKeys';
 import { byAsset, created } from './assets';
 
 const keyRow = (
@@ -91,5 +106,76 @@ export const assetMetadataSeeder: Seeder<AssetMetadata> = {
     yield* byAsset(snap, 'asset.assetMetadataValueDetails', ({ args }, assetId) =>
       values.has(entryKey(args)) ? [] : row(args, assetId)
     );
+  },
+};
+
+/** Each NFT collection's asset id by the collection's own: by asset from 7.0, by ticker before */
+const collectionAssets = (snap: ChainSnapshot): Promise<ReadonlyMap<string, string>> =>
+  snap.derive('collectionAssets', async () => {
+    const collections = await snap.map(
+      snap.has('nft.collectionAsset') ? 'nft.collectionAsset' : 'nft.collectionTicker'
+    );
+    return new Map(
+      await Promise.all(
+        [...collections.values()].map(
+          async ({ args, value }) => [String(value), await assetIdOf(args[0])] as const
+        )
+      )
+    );
+  });
+
+/** The keys each NFT collection was created with */
+export const nftCollectionKeySeeder: Seeder<NftCollectionKey> = {
+  entity: 'NftCollectionKey',
+  reads: ['nft.collectionKeys', 'nft.collectionAsset', 'nft.collectionTicker'],
+  async *rows(snap, ctx) {
+    const assets = await collectionAssets(snap);
+    for await (const page of snap.pages('nft.collectionKeys')) {
+      yield page.flatMap(({ args, value }) => {
+        const assetId = assets.get(args[0].toString());
+        return assetId && value
+          ? collectionKeysOf(value).map(key =>
+              NftCollectionKey.create({
+                id: assetKeyId(assetId, key),
+                assetId,
+                keyId: metadataKeyId(assetId, key),
+                ...created(ctx),
+              })
+            )
+          : [];
+      });
+    }
+  },
+};
+
+/** Each token's metadata values; burning a token clears them */
+export const nftMetadataSeeder: Seeder<NftMetadata> = {
+  entity: 'NftMetadata',
+  reads: ['nft.metadataValue', 'nft.collectionAsset', 'nft.collectionTicker'],
+  parent: { entity: 'Nft', field: 'nftId' },
+  async *rows(snap, ctx) {
+    const assets = await collectionAssets(snap);
+    for await (const page of snap.pages('nft.metadataValue')) {
+      yield page.flatMap(({ args, value }) => {
+        const [collectionId, token] = args[0] as unknown as [Codec, Codec];
+        const assetId = assets.get(collectionId.toString());
+        const key = parseMetadataKey(args[1].toJSON());
+        if (!assetId || !key || !value) {
+          return [];
+        }
+        const nftId = nftRowId(assetId, token.toString());
+        const keyId = metadataKeyId(assetId, key);
+        return [
+          NftMetadata.create({
+            id: nftKeyId(nftId, keyId),
+            nftId,
+            assetId,
+            keyId,
+            value: requiredBytesText(value, "a token's metadata value"),
+            ...created(ctx),
+          }),
+        ];
+      });
+    }
   },
 };

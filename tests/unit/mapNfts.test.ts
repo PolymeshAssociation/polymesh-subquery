@@ -75,6 +75,7 @@ describe('handleNftHoldingsUpdates — per-token Nft rows', () => {
           totalTransfers: BigInt(0),
           holderCount: 0,
           isNftCollection: true,
+          nftCollectionId: BigInt(54),
         },
       },
     });

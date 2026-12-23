@@ -51,16 +51,16 @@ describe('pre-6.0 NFT issuance and redemption', () => {
           totalTransfers: BigInt(0),
           holderCount: 0,
           isNftCollection: true,
+          nftCollectionId: BigInt(2),
         },
       },
     });
-    mockBulkWrites(db, 'Nft');
+    db.NftCollectionKey = {
+      key: { id: 'key', assetId, keyId: 'Global/5' },
+    };
+    mockBulkWrites(db, ['Nft', 'NftMetadata']);
     (globalThis as any).api.query = {
-      nft: {
-        collection: jest.fn(async (id: number) => ({
-          toJSON: () => (id === 2 ? { id: 2, ticker: TICKER_HEX } : null),
-        })),
-      },
+      nft: { metadataValue: { multi: jest.fn(async () => [codec('ipfs://7.png')]) } },
     };
 
     return db;
@@ -79,7 +79,38 @@ describe('pre-6.0 NFT issuance and redemption', () => {
     expect(db.AssetHolder[`${assetId}/${TEST_DID}`].nftCount).toBe(1);
   });
 
-  it('reports and skips an issuance whose collection the chain has no asset for', async () => {
+  it('stores the values the token was minted with', async () => {
+    const db = seeded();
+
+    const event = issued(nftCall('issueNft', { default: null }));
+    (event.block as any).events = [{ event: event.event }];
+
+    await handleLegacyNftIssued(event);
+
+    expect(db.NftMetadata[`${assetId}/0000000007/Global/5`]).toMatchObject({
+      nftId: `${assetId}/0000000007`,
+      value: 'ipfs://7.png',
+    });
+  });
+
+  it('stores none for a token redeemed in the block that minted it', async () => {
+    const db = seeded();
+    const event = issued(nftCall('issueNft', { default: null }));
+    const redeemed = tupleEvent({
+      section: 'nft',
+      method: 'RedeemedNFT',
+      data: [codec(TEST_DID), codec(TICKER_HEX), codec(7)],
+      specVersion: SPEC,
+    });
+    (event.block as any).events = [{ event: event.event }, { event: redeemed.event }];
+
+    await handleLegacyNftIssued(event);
+
+    expect(db.Nft[`${assetId}/0000000007`]).toBeDefined();
+    expect(db.NftMetadata).toBeUndefined();
+  });
+
+  it('reports and skips an issuance whose collection no asset has', async () => {
     const db = seeded();
     const anomaly = jest.spyOn(IndexerAnomaly.prototype, 'save').mockResolvedValue(undefined);
 

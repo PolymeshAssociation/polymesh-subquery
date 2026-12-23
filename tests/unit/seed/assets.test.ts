@@ -27,6 +27,8 @@ const ASSET_ENTITIES = [
   'TickerReservation',
   'AssetDocument',
   'MetadataKey',
+  'NftCollectionKey',
+  'NftMetadata',
   'AssetMetadata',
   'AgentGroup',
   'AssetAgent',
@@ -82,6 +84,10 @@ describe('from 7.0', () => {
     chain.put('asset.balanceOf', [ASSET, AGENT], 0);
     chain.put('nft.numberOfNFTs', [NFTS, HOLDER], 2);
     chain.put('nft.collectionAsset', [NFTS], 5);
+    chain.put('nft.collectionKeys', [5], [{ Global: 2 }, { Local: 1 }]);
+    chain.put('nft.metadataValue', [[5, 1], { Global: 2 }], '');
+    chain.put('nft.metadataValue', [[5, 1], { Local: 1 }], 'Blue');
+    chain.put('nft.metadataValue', [[5, 12], { Local: 1 }], '0x0500');
     // an asset of an NFT type, whose collection no one has created yet
     chain.put('asset.assets', [UNCOLLECTED], {
       totalSupply: 0,
@@ -268,6 +274,34 @@ describe('from 7.0', () => {
     expect(rows('AssetMetadata')[`${ASSET}/Local/4`].value).toBeUndefined();
   });
 
+  it("seeds a collection's id, and links it to its keys", () => {
+    expect(rows('Asset')[NFTS].nftCollectionId).toBe('5');
+    expect(rows('Asset')[ASSET].nftCollectionId).toBeUndefined();
+    expect(Object.keys(rows('NftCollectionKey')).sort()).toEqual(
+      [`${NFTS}/Global/2`, `${NFTS}/Local/1`].sort()
+    );
+    expect(rows('NftCollectionKey')[`${NFTS}/Global/2`]).toMatchObject({
+      assetId: NFTS,
+      keyId: 'Global/2',
+    });
+    expect(rows('NftCollectionKey')[`${NFTS}/Local/1`].keyId).toBe(`${NFTS}/Local/1`);
+  });
+
+  it("seeds each token's values, linked to the token and the key", () => {
+    expect(
+      Object.fromEntries(Object.entries(rows('NftMetadata')).map(([id, { value }]) => [id, value]))
+    ).toEqual({
+      [`${NFTS}/0000000001/Global/2`]: '',
+      [`${NFTS}/0000000001/Local/1`]: 'Blue',
+      [`${NFTS}/0000000012/Local/1`]: '0x0500',
+    });
+    expect(rows('NftMetadata')[`${NFTS}/0000000001/Local/1`]).toMatchObject({
+      nftId: `${NFTS}/0000000001`,
+      assetId: NFTS,
+      keyId: `${NFTS}/Local/1`,
+    });
+  });
+
   it('seeds the agents, the custom groups and their members', () => {
     expect(Object.keys(rows('AssetAgent')).sort()).toEqual(
       [`${ASSET}/${AGENT}`, `${ASSET}/${OWNER}`].sort()
@@ -346,6 +380,21 @@ describe('before 7.0', () => {
       assetId,
       name: 'Coupon',
       description: 'Yearly',
+    });
+  });
+
+  it("seeds a collection's keys and values under the asset id derived from its ticker", async () => {
+    const chain = fakeChain(6_002_010);
+    chain.put('nft.collectionTicker', [ticker('NFTS')], 3);
+    chain.put('nft.collectionKeys', [3], [{ Local: 1 }]);
+    chain.put('nft.metadataValue', [[3, 1], { Local: 1 }], 'Blue');
+    await seedAssets(chain);
+
+    const assetId = await getAssetIdForLegacyTicker(ticker('NFTS'));
+    expect(byId(chain.rows('NftCollectionKey'))[`${assetId}/Local/1`]).toMatchObject({ assetId });
+    expect(byId(chain.rows('NftMetadata'))[`${assetId}/0000000001/Local/1`]).toMatchObject({
+      nftId: `${assetId}/0000000001`,
+      value: 'Blue',
     });
   });
 

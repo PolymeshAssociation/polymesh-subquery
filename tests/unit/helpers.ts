@@ -134,18 +134,18 @@ export const mockGetByFields = (db: MockDb, entityName: string | string[]): void
 /**
  * Wires `store.bulkCreate`/`store.bulkUpdate` to write each entity in the array into the same
  * in-memory `db` `mockStore` writes to — by default `setupJest.ts` mocks both as no-ops, so a
- * test of a handler that writes in bulk would otherwise see nothing in `db.<Entity>[id]`.
+ * test of a handler that writes in bulk would otherwise see nothing in `db.<Entity>[id]`. Takes a
+ * list for a handler that writes more than one entity.
  */
-export const mockBulkWrites = (db: MockDb, entityName: string): void => {
+export const mockBulkWrites = (db: MockDb, entityName: string | string[]): void => {
+  const served = new Set(Array.isArray(entityName) ? entityName : [entityName]);
   const writeAll = (name: string, rows: { id: string }[]) => {
-    if (name !== entityName) {
-      return Promise.resolve();
+    if (served.has(name)) {
+      db[name] ??= {};
+      rows.forEach(row => {
+        db[name][row.id] = { ...row };
+      });
     }
-
-    db[entityName] ??= {};
-    rows.forEach(row => {
-      db[entityName][row.id] = { ...row };
-    });
 
     return Promise.resolve();
   };

@@ -290,8 +290,14 @@
   "nft.collectionAsset": [
     "[[\"[u8;16]\"],\"u64\",[\"Blake2_128Concat\"]]"
   ],
+  "nft.collectionKeys": [
+    "[[\"u64\"],\"BTreeSet<PolymeshPrimitivesAssetMetadataAssetMetadataKey>\",[\"Blake2_128Concat\"]]"
+  ],
   "nft.collectionTicker": [
     "[[\"[u8;12]\"],\"u64\",[\"Blake2_128Concat\"]]"
+  ],
+  "nft.metadataValue": [
+    "[[\"(u64,u64)\",\"{\\\"_enum\\\":{\\\"Global\\\":\\\"u64\\\",\\\"Local\\\":\\\"u64\\\"}}\"],\"Bytes\",[\"Blake2_128Concat\",\"Blake2_128Concat\"]]"
   ],
   "nft.nftOwner": [
     "[[\"[u8;12]\",\"u64\"],\"{\\\"did\\\":\\\"PolymeshPrimitivesIdentityId\\\",\\\"kind\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioKind\\\"}\",[\"Blake2_128Concat\",\"Blake2_128Concat\"]]",
