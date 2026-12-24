@@ -5,6 +5,7 @@
 import {
   handleComplianceChanged,
   handleComplianceReset,
+  handleTrustedDefaultClaimIssuerAdded,
 } from '../../src/mappings/entities/assets/mapCompliance';
 import { codec, mockGetByFields, mockStore, tupleEvent } from './helpers';
 
@@ -67,4 +68,33 @@ it('replaces a requirement when it is changed', async () => {
     updatedEventId: '0000001000/0000000000',
   });
   expect(JSON.parse(db.Compliance[`${ASSET}/1`].data)).toEqual(conditions(identityScope));
+});
+
+it('stores what a default trusted issuer is trusted for, replaced when it is added again', async () => {
+  const issuer = `0x${'07'.repeat(32)}`;
+  const db = mockStore();
+  const add = (trustedFor: unknown, idx: number) =>
+    handleTrustedDefaultClaimIssuerAdded(
+      tupleEvent({
+        section: 'complianceManager',
+        method: 'TrustedDefaultClaimIssuerAdded',
+        idx,
+        data: [
+          codec(DID),
+          codec(ASSET),
+          Object.assign(codec({ issuer, trustedFor }), { issuer: codec(issuer) }),
+        ],
+      })
+    );
+
+  await add({ any: null }, 0);
+  expect(db.TrustedClaimIssuer[`${ASSET}/${issuer}`]).toMatchObject({
+    issuerId: issuer,
+    trustedFor: '{"any":null}',
+  });
+
+  await add({ specific: [{ accredited: null }] }, 1);
+  expect(db.TrustedClaimIssuer[`${ASSET}/${issuer}`].trustedFor).toBe(
+    '{"specific":[{"accredited":null}]}'
+  );
 });

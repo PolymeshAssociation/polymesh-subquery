@@ -14,7 +14,7 @@ import {
 } from '../../types';
 import { getAssetIdForLegacyTicker } from '../../utils/assets';
 import { memberOf } from '../../utils/codec';
-import { getComplianceValues, getExemptKeyValue } from '../../utils/compliance';
+import { getComplianceValues, getExemptKeyValue, trustedForOf } from '../../utils/compliance';
 import { pageRows, SeedContext, Seeder } from '../seeder';
 import { ChainSnapshot, Entry, StorageRef } from '../snapshot';
 import { assetIdOf } from './assetKeys';
@@ -128,13 +128,15 @@ export const trustedClaimIssuerSeeder: Seeder<TrustedClaimIssuer> = {
   reads: ['complianceManager.trustedClaimIssuer'],
   rows: (snap, ctx) =>
     perAsset(snap, 'complianceManager.trustedClaimIssuer', (value, assetId) =>
-      ((value.toJSON() as { issuer: string }[] | null) ?? []).map(({ issuer }) =>
-        TrustedClaimIssuer.create({
+      [...(value as unknown as Iterable<Codec>)].map(trustedIssuer => {
+        const issuer = memberOf(trustedIssuer, 'issuer').toString();
+        return TrustedClaimIssuer.create({
           id: `${assetId}/${issuer}`,
           assetId,
           issuerId: issuer,
+          trustedFor: trustedForOf(trustedIssuer),
           ...created(ctx),
-        })
-      )
+        });
+      })
     ),
 };

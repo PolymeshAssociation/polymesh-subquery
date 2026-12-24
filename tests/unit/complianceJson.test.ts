@@ -4,7 +4,7 @@
  * 5.4 gave `ClaimType` a variant with data (`Custom`), as `{ variant: null }` after. The bytes are
  * the same either way, so every requirement is stored in the current form.
  */
-import { getComplianceValue, getComplianceValues } from '../../src/utils/compliance';
+import { getComplianceValue, getComplianceValues, trustedForOf } from '../../src/utils/compliance';
 
 const codecOf = (value: unknown) => ({ toString: () => JSON.stringify(value) } as any);
 
@@ -54,5 +54,28 @@ describe('getComplianceValue', () => {
       codecOf([{ id: 3, senderConditions: [], receiverConditions: [], issuers: [any] }])
     );
     expect(JSON.parse(anyData).issuers).toEqual([any]);
+  });
+});
+
+describe('trustedForOf', () => {
+  const trusted = (value: unknown) =>
+    trustedForOf(codecOf({ issuer: ISSUER, ...(value as Record<string, unknown>) }));
+
+  it('gives trust in any claim, and in the types it lists, in the form a requirement holds', () => {
+    expect(trusted({ trustedFor: { any: null } })).toBe('{"any":null}');
+    expect(trusted({ trustedFor: { specific: [{ accredited: null }, { custom: 10 }] } })).toBe(
+      '{"specific":[{"accredited":null},{"custom":10}]}'
+    );
+    expect(trusted({ trustedFor: { specific: [] } })).toBe('{"specific":[]}');
+  });
+
+  it("gives an early runtime's list in the same form", () => {
+    // mainnet 688274-1, on 3.0, whose Accredited decodes with an empty payload
+    expect(
+      trusted({ trusted_for: { specific: [{ knowYourCustomer: null }, { accredited: [] }] } })
+    ).toBe('{"specific":[{"knowYourCustomer":null},{"accredited":null}]}');
+    expect(trusted({ trusted_for: { specific: ['BuyLockup', 'Accredited'] } })).toBe(
+      '{"specific":[{"buyLockup":null},{"accredited":null}]}'
+    );
   });
 });

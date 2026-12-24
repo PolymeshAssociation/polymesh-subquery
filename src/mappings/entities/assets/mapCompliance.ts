@@ -9,6 +9,7 @@ import {
   getTextValue,
 } from '../../../utils';
 import { memberOf } from '../../../utils/codec';
+import { trustedForOf } from '../../../utils/compliance';
 import { extractArgs, getAsset } from '../common';
 
 export const handleAssetCompliancePaused = async (event: SubstrateEvent): Promise<void> => {
@@ -151,6 +152,7 @@ export const handleTrustedDefaultClaimIssuerAdded = async (
     id: `${assetId}/${issuer}`,
     assetId,
     issuerId: issuer,
+    trustedFor: trustedForOf(rawIssuer),
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
   }).save();

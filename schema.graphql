@@ -3250,6 +3250,8 @@ type TrustedClaimIssuer @entity {
   id: ID!
   asset: Asset! @index(unique: false)
   issuer: Identity! @index(unique: false)
+  "The claim types the issuer's word counts for on this asset, as JSON text in the form `Compliance.data` holds them: `{\"any\":null}`, or `specific` a list such as `{\"specific\":[{\"accredited\":null},{\"custom\":10}]}`, a custom claim type by its id"
+  trustedFor: String!
   updatedEvent: Event!
   createdEvent: Event!
 }

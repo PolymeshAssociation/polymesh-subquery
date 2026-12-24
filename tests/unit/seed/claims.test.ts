@@ -199,7 +199,9 @@ describe('from 7.0', () => {
       `${ASSET}/Balance/null/${OTHER}`,
     ]);
     expect(Object.keys(rows('Compliance'))).toEqual([`${ASSET}/3`]);
-    expect(Object.keys(rows('TrustedClaimIssuer'))).toEqual([`${ASSET}/${ISSUER}`]);
+    expect(Object.values(rows('TrustedClaimIssuer'))).toEqual([
+      expect.objectContaining({ id: `${ASSET}/${ISSUER}`, trustedFor: '{"any":null}' }),
+    ]);
   });
 });
 
