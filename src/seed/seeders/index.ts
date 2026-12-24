@@ -1,16 +1,13 @@
 import { Seeder } from '../seeder';
 import {
-  agentGroupMembershipSeeder,
   agentGroupSeeder,
   assetAgentSeeder,
   assetDocumentSeeder,
   assetMandatoryMediatorSeeder,
-  assetMetadataSeeder,
   assetSeeder,
   checkpointScheduleSeeder,
   checkpointSeeder,
   customAssetTypeSeeder,
-  globalMetadataKeySeeder,
   tickerReservationSeeder,
 } from './assets';
 import { accountBalanceSeeder } from './balances';
@@ -54,6 +51,12 @@ import {
   proposalVoteSeeder,
   subsidySeeder,
 } from './governance';
+import {
+  assetMetadataSeeder,
+  metadataKeySeeder,
+  nftCollectionKeySeeder,
+  nftMetadataSeeder,
+} from './metadata';
 import { eraSeeder, validatorEraSeeder } from './staking';
 import {
   confidentialAccountAssetSeeder,
@@ -82,13 +85,13 @@ export const SEEDERS: Seeder[] = [
   accountBalanceSeeder,
   customAssetTypeSeeder,
   assetSeeder,
+  nftCollectionKeySeeder,
   tickerReservationSeeder,
   assetDocumentSeeder,
-  globalMetadataKeySeeder,
+  metadataKeySeeder,
   assetMetadataSeeder,
   agentGroupSeeder,
   assetAgentSeeder,
-  agentGroupMembershipSeeder,
   checkpointSeeder,
   checkpointScheduleSeeder,
   assetMandatoryMediatorSeeder,
@@ -103,6 +106,7 @@ export const SEEDERS: Seeder[] = [
   holdingSeeder,
   assetHolderSeeder,
   nftSeeder,
+  nftMetadataSeeder,
   assetAllowanceSeeder,
   nftApprovalSeeder,
   nftOperatorApprovalSeeder,

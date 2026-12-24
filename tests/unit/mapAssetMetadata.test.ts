@@ -6,7 +6,9 @@
  */
 
 import {
+  detailFrom,
   handleAssetTypeChanged,
+  handleCustomAssetTypeRegistered,
   handleLocalMetadataKeyDeleted,
   handleMetadataValueDeleted,
   handleRegisterAssetMetadataLocalType,
@@ -112,7 +114,7 @@ describe('asset metadata', () => {
     db = mockStore({ Asset: { [ASSET]: { id: ASSET, type: 'EquityCommon' } } });
   });
 
-  it('registers a local metadata key with its name', async () => {
+  it('stores no value when a local key is registered', async () => {
     await handleRegisterAssetMetadataLocalType(
       metaEvent('RegisterAssetMetadataLocalType', [
         codec('0xdid'),
@@ -123,11 +125,27 @@ describe('asset metadata', () => {
       ])
     );
 
-    expect(db['AssetMetadata'][`${ASSET}/Local/1`]).toMatchObject({
-      scope: 'Local',
-      keyId: '1',
-      name: 'Prospectus',
-      isLocked: false,
+    expect(db['MetadataKey'][`${ASSET}/Local/1`]).toMatchObject({ name: 'Prospectus' });
+    expect(db['AssetMetadata']).toBeUndefined();
+  });
+
+  it('keeps every byte of a value, trailing NULs included', async () => {
+    const events = [
+      assetRec('SetAssetMetadataValue', [
+        codec('0xdid'),
+        codec(ASSET),
+        codec('0x05000000'),
+        VALUE_DETAIL_NONE(),
+      ]),
+    ];
+
+    await handleSetAssetMetadataValue(
+      inExtrinsic(directExtrinsic(setMetadataCall(ASSET, { global: 5 })), events, 0)
+    );
+
+    expect(db['AssetMetadata'][`${ASSET}/Global/5`]).toMatchObject({
+      keyId: 'Global/5',
+      value: '0x05000000',
     });
   });
 
@@ -149,6 +167,11 @@ describe('asset metadata', () => {
       value: 'ipfs://cid',
       isLocked: true,
     });
+  });
+
+  it('reads a lock status as the chain encodes it, a variant with its content', () => {
+    expect(detailFrom({ expire: null, lockStatus: { unlocked: null } }).isLocked).toBe(false);
+    expect(detailFrom({ expire: null, lockStatus: { locked: null } }).isLocked).toBe(true);
   });
 
   it('keeps the time a LockedUntil lock ends', async () => {
@@ -193,8 +216,7 @@ describe('asset metadata', () => {
     );
 
     expect(db['AssetMetadata'][`${ASSET}/Local/3`]).toMatchObject({
-      scope: 'Local',
-      keyId: '3',
+      keyId: `${ASSET}/Local/3`,
       value: 'ipfs://new',
     });
     expect(storeSet().mock.calls.some(([entity]) => entity === 'IndexerAnomaly')).toBe(false);
@@ -225,8 +247,7 @@ describe('asset metadata', () => {
     );
 
     expect(db['AssetMetadata'][`${ASSET}/Global/5`]).toMatchObject({
-      scope: 'Global',
-      keyId: '5',
+      keyId: 'Global/5',
       value: 'blob:cf',
     });
     expect(storeSet().mock.calls.some(([entity]) => entity === 'IndexerAnomaly')).toBe(false);
@@ -310,8 +331,7 @@ describe('asset metadata', () => {
       [`${ASSET}/Global/5`]: {
         id: `${ASSET}/Global/5`,
         assetId: ASSET,
-        scope: 'Global',
-        keyId: '5',
+        keyId: 'Global/5',
       },
     };
     const events = [
@@ -415,8 +435,7 @@ describe('asset metadata', () => {
     );
 
     expect(db['AssetMetadata'][`${ASSET}/Global/5`]).toMatchObject({
-      scope: 'Global',
-      keyId: '5',
+      keyId: 'Global/5',
       value: 'ipfs://cid',
     });
   });
@@ -554,8 +573,7 @@ describe('asset metadata', () => {
       [`${ASSET}/Local/1`]: {
         id: `${ASSET}/Local/1`,
         assetId: ASSET,
-        scope: 'Local',
-        keyId: '1',
+        keyId: `${ASSET}/Local/1`,
         isLocked: true,
         lockedUntil: new Date('2031-01-01T00:00:00Z'),
         expiry: new Date('2030-01-01T00:00:00Z'),
@@ -727,50 +745,35 @@ describe('asset metadata', () => {
     expect(storeSet().mock.calls.some(([entity]) => entity === 'IndexerAnomaly')).toBe(true);
   });
 
-  it('clears the value on MetadataValueDeleted but keeps the key row', async () => {
-    db['AssetMetadata'] = {
-      [`${ASSET}/Local/1`]: {
-        id: `${ASSET}/Local/1`,
-        assetId: ASSET,
-        scope: 'Local',
-        keyId: '1',
-        name: 'Prospectus',
-        value: 'ipfs://cid',
-        isLocked: true,
-      },
-    };
+  it.each([
+    ['local', { local: 1 }, `${ASSET}/Local/1`, `${ASSET}/Local/1`],
+    ['global', { global: 2 }, `${ASSET}/Global/2`, 'Global/2'],
+  ])(
+    'removes the value of a %s key on MetadataValueDeleted, and keeps the key',
+    async (_, key, id, keyId) => {
+      db['MetadataKey'] = { [keyId]: { id: keyId } };
+      db['AssetMetadata'] = { [id]: { id, assetId: ASSET, keyId, value: 'x', isLocked: true } };
 
-    await handleMetadataValueDeleted(
-      metaEvent('MetadataValueDeleted', [codec('0xdid'), codec(ASSET), codec({ local: 1 })])
-    );
+      await handleMetadataValueDeleted(
+        metaEvent('MetadataValueDeleted', [codec('0xdid'), codec(ASSET), codec(key)])
+      );
 
-    expect(db['AssetMetadata'][`${ASSET}/Local/1`]).toMatchObject({
-      name: 'Prospectus',
-      isLocked: false,
-    });
-    expect(db['AssetMetadata'][`${ASSET}/Local/1`].value).toBeUndefined();
-  });
+      expect(db['AssetMetadata'][id]).toBeUndefined();
+      expect(db['MetadataKey'][keyId]).toBeDefined();
+    }
+  );
 
-  it("removes a global key's row on MetadataValueDeleted, as the asset holds nothing of it then", async () => {
-    db['AssetMetadata'] = {
-      [`${ASSET}/Global/2`]: { id: `${ASSET}/Global/2`, scope: 'Global', keyId: '2', value: 'x' },
-    };
-
-    await handleMetadataValueDeleted(
-      metaEvent('MetadataValueDeleted', [codec('0xdid'), codec(ASSET), codec({ global: 2 })])
-    );
-
-    expect(db['AssetMetadata'][`${ASSET}/Global/2`]).toBeUndefined();
-  });
-
-  it('removes the row entirely on LocalMetadataKeyDeleted', async () => {
-    db['AssetMetadata'] = { [`${ASSET}/Local/1`]: { id: `${ASSET}/Local/1` } };
+  it('removes a deleted local key and its value', async () => {
+    const id = `${ASSET}/Local/1`;
+    db['MetadataKey'] = { [id]: { id } };
+    db['AssetMetadata'] = { [id]: { id } };
 
     await handleLocalMetadataKeyDeleted(
       metaEvent('LocalMetadataKeyDeleted', [codec('0xdid'), codec(ASSET), codec('1')])
     );
 
-    expect(db['AssetMetadata'][`${ASSET}/Local/1`]).toBeUndefined();
+    expect(db['AssetMetadata'][id]).toBeUndefined();
+    expect(db['MetadataKey'][id]).toBeUndefined();
   });
 
   it('AssetTypeChanged updates Asset.type', async () => {
@@ -779,5 +782,43 @@ describe('asset metadata', () => {
     );
 
     expect(db['Asset'][ASSET].type).toBe('Derivative');
+  });
+
+  describe('custom asset types', () => {
+    const typeChanged = (type: unknown) =>
+      metaEvent('AssetTypeChanged', [codec('0xdid'), codec(ASSET), type]);
+    const custom = (id: number) => ({
+      ...codec({ custom: id }),
+      isCustom: true,
+      asCustom: codec(id),
+    });
+    const registered = (id: number, name: string) =>
+      metaEvent('CustomAssetTypeRegistered', [codec('0xdid'), codec(id), codec(name)]);
+
+    it('fills in the type of the assets already naming a custom type when it is registered', async () => {
+      db['Asset']['0xother'] = { id: '0xother', customTypeId: '101' };
+      await handleAssetTypeChanged(typeChanged(custom(100)));
+      expect(db['Asset'][ASSET]).toMatchObject({ customTypeId: '100' });
+      expect(db['Asset'][ASSET].type).toBeUndefined();
+
+      await handleCustomAssetTypeRegistered(registered(100, 'Artwork'));
+
+      expect(db['Asset'][ASSET]).toMatchObject({
+        type: 'Artwork',
+        updatedEventId: '0000000700/0000000000',
+      });
+      expect(db['Asset']['0xother'].type).toBeUndefined();
+    });
+
+    it('drops the link when the asset takes a built-in type', async () => {
+      db['CustomAssetType'] = { '7': { id: '7', name: 'Bond-like' } };
+      await handleAssetTypeChanged(typeChanged(custom(7)));
+      expect(db['Asset'][ASSET]).toMatchObject({ type: 'Bond-like', customTypeId: '7' });
+
+      await handleAssetTypeChanged(typeChanged(codec('Derivative')));
+
+      expect(db['Asset'][ASSET].type).toBe('Derivative');
+      expect(db['Asset'][ASSET].customTypeId).toBeUndefined();
+    });
   });
 });

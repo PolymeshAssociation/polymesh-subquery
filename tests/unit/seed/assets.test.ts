@@ -26,11 +26,12 @@ const ASSET_ENTITIES = [
   'Asset',
   'TickerReservation',
   'AssetDocument',
-  'GlobalMetadataKey',
+  'MetadataKey',
+  'NftCollectionKey',
+  'NftMetadata',
   'AssetMetadata',
   'AgentGroup',
   'AssetAgent',
-  'AgentGroupMembership',
   'Checkpoint',
   'CheckpointSchedule',
   'AssetMandatoryMediator',
@@ -82,6 +83,10 @@ describe('from 7.0', () => {
     chain.put('asset.balanceOf', [ASSET, AGENT], 0);
     chain.put('nft.numberOfNFTs', [NFTS, HOLDER], 2);
     chain.put('nft.collectionAsset', [NFTS], 5);
+    chain.put('nft.collectionKeys', [5], [{ Global: 2 }, { Local: 1 }]);
+    chain.put('nft.metadataValue', [[5, 1], { Global: 2 }], '');
+    chain.put('nft.metadataValue', [[5, 1], { Local: 1 }], 'Blue');
+    chain.put('nft.metadataValue', [[5, 12], { Local: 1 }], '0x0500');
     // an asset of an NFT type, whose collection no one has created yet
     chain.put('asset.assets', [UNCOLLECTED], {
       totalSupply: 0,
@@ -113,6 +118,11 @@ describe('from 7.0', () => {
     });
     chain.put('asset.assetMetadataGlobalKeyToName', [3], 'Unused');
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 1], 'Coupon');
+    chain.put('asset.assetMetadataLocalSpecs', [ASSET, 1], {
+      url: 'https://acme.example/coupon',
+      description: null,
+      typeDef: 'Percent',
+    });
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 4], 'Maturity');
     // local key 2 has no value, though global key 2 does
     chain.put('asset.assetMetadataLocalKeyToName', [ASSET, 2], 'Issuer');
@@ -120,6 +130,10 @@ describe('from 7.0', () => {
     chain.put('asset.assetMetadataValueDetails', [ASSET, { Local: 1 }], {
       expire: null,
       lockStatus: { LockedUntil: 1_900_000_000_000 },
+    });
+    chain.put('asset.assetMetadataValueDetails', [ASSET, { Local: 4 }], {
+      expire: 1_900_000_000_000,
+      lockStatus: 'Unlocked',
     });
     chain.put('asset.assetMetadataValues', [ASSET, { Global: 2 }], 'AAA');
 
@@ -148,6 +162,7 @@ describe('from 7.0', () => {
       ticker: 'ACME',
       name: 'Acme Bond',
       type: 'Bond-like',
+      customTypeId: '7',
       isNftCollection: false,
       fundingRound: 'Series A',
       isDivisible: true,
@@ -168,6 +183,7 @@ describe('from 7.0', () => {
   it('leaves the type of a collection naming an unregistered custom type unknown, as the handler does', () => {
     expect(rows('Asset')[NFTS]).toMatchObject({ isNftCollection: true, isDivisible: false });
     expect(rows('Asset')[NFTS].type).toBeUndefined();
+    expect(rows('Asset')[NFTS].customTypeId).toBe('0');
   });
 
   it("counts a collection's supply as the tokens held, as the handlers do", () => {
@@ -209,40 +225,93 @@ describe('from 7.0', () => {
     });
   });
 
-  // the spec as the handler keeps it: its canonical encoding, the text as text
-  it('seeds the global metadata keys with their specs', () => {
-    expect(rows('GlobalMetadataKey')['2']).toMatchObject({ name: 'Rating' });
-    expect(JSON.parse(rows('GlobalMetadataKey')['2'].spec as string)).toMatchObject({
+  it('seeds every metadata key with its spec, global or local', () => {
+    expect(Object.keys(rows('MetadataKey')).sort()).toEqual(
+      ['Global/2', 'Global/3', `${ASSET}/Local/1`, `${ASSET}/Local/2`, `${ASSET}/Local/4`].sort()
+    );
+    expect(rows('MetadataKey')['Global/2']).toMatchObject({
+      scope: 'Global',
+      keyId: '2',
+      name: 'Rating',
       description: 'A rating',
+    });
+    expect(rows('MetadataKey')['Global/2'].url).toBeUndefined();
+    expect(rows('MetadataKey')['Global/2'].assetId).toBeUndefined();
+    expect(rows('MetadataKey')[`${ASSET}/Local/1`]).toMatchObject({
+      scope: 'Local',
+      keyId: '1',
+      assetId: ASSET,
+      name: 'Coupon',
+      url: 'https://acme.example/coupon',
+      typeDef: 'Percent',
     });
   });
 
-  it('seeds a local key with or without a value, and a global key only where the asset has a value', () => {
+  it('seeds a value only for the keys the asset has set, linked to the key', () => {
     expect(Object.keys(rows('AssetMetadata')).sort()).toEqual(
-      [`${ASSET}/Global/2`, `${ASSET}/Local/1`, `${ASSET}/Local/2`, `${ASSET}/Local/4`].sort()
+      [`${ASSET}/Global/2`, `${ASSET}/Local/1`, `${ASSET}/Local/4`].sort()
     );
     expect(rows('AssetMetadata')[`${ASSET}/Local/1`]).toMatchObject({
-      name: 'Coupon',
+      assetId: ASSET,
+      keyId: `${ASSET}/Local/1`,
       value: '5%',
       isLocked: true,
       lockedUntil: new Date(1_900_000_000_000).toISOString(),
     });
     expect(rows('AssetMetadata')[`${ASSET}/Global/2`]).toMatchObject({
-      name: 'Rating',
+      keyId: 'Global/2',
       value: 'AAA',
-    });
-    expect(rows('AssetMetadata')[`${ASSET}/Local/4`]).toMatchObject({
-      name: 'Maturity',
       isLocked: false,
     });
   });
 
-  it('seeds the agents, the custom groups and their members', () => {
+  it('seeds the expiry set for a key with no value, as the handler stores it', () => {
+    expect(rows('AssetMetadata')[`${ASSET}/Local/4`]).toMatchObject({
+      isLocked: false,
+      expiry: new Date(1_900_000_000_000).toISOString(),
+    });
+    expect(rows('AssetMetadata')[`${ASSET}/Local/4`].value).toBeUndefined();
+  });
+
+  it("seeds a collection's id, and links it to its keys", () => {
+    expect(rows('Asset')[NFTS].nftCollectionId).toBe('5');
+    expect(rows('Asset')[ASSET].nftCollectionId).toBeUndefined();
+    expect(Object.keys(rows('NftCollectionKey')).sort()).toEqual(
+      [`${NFTS}/Global/2`, `${NFTS}/Local/1`].sort()
+    );
+    expect(rows('NftCollectionKey')[`${NFTS}/Global/2`]).toMatchObject({
+      assetId: NFTS,
+      keyId: 'Global/2',
+    });
+    expect(rows('NftCollectionKey')[`${NFTS}/Local/1`].keyId).toBe(`${NFTS}/Local/1`);
+  });
+
+  it("seeds each token's values, linked to the token and the key", () => {
+    expect(
+      Object.fromEntries(Object.entries(rows('NftMetadata')).map(([id, { value }]) => [id, value]))
+    ).toEqual({
+      [`${NFTS}/0000000001/Global/2`]: '',
+      [`${NFTS}/0000000001/Local/1`]: 'Blue',
+      [`${NFTS}/0000000012/Local/1`]: '0x0500',
+    });
+    expect(rows('NftMetadata')[`${NFTS}/0000000001/Local/1`]).toMatchObject({
+      nftId: `${NFTS}/0000000001`,
+      assetId: NFTS,
+      keyId: `${NFTS}/Local/1`,
+    });
+  });
+
+  it('seeds the agents with their groups, and the custom groups', () => {
     expect(Object.keys(rows('AssetAgent')).sort()).toEqual(
       [`${ASSET}/${AGENT}`, `${ASSET}/${OWNER}`].sort()
     );
     expect(rows('AgentGroup')[`${ASSET}/1`]).toMatchObject({ assetId: ASSET });
-    expect(Object.keys(rows('AgentGroupMembership'))).toEqual([`${ASSET}/1/${AGENT}`]);
+    expect(rows('AssetAgent')[`${ASSET}/${OWNER}`].groupType).toBe('Full');
+    expect(rows('AssetAgent')[`${ASSET}/${OWNER}`].customGroupId).toBeUndefined();
+    expect(rows('AssetAgent')[`${ASSET}/${AGENT}`]).toMatchObject({
+      groupType: 'Custom',
+      customGroupId: `${ASSET}/1`,
+    });
   });
 
   it('seeds the checkpoints, and the schedule the chain still holds', () => {
@@ -298,6 +367,39 @@ describe('before 7.0', () => {
     });
     expect(byId(chain.rows('TickerReservation')).ACME).toMatchObject({ assetId });
     expect(byId(chain.rows('TickerReservation')).SPARE.assetId).toBeUndefined();
+  });
+
+  it('seeds a local metadata key under the asset id derived from its ticker', async () => {
+    const chain = fakeChain(6_002_010);
+    chain.put('asset.assetMetadataLocalKeyToName', [ticker('ACME'), 1], 'Coupon');
+    chain.put('asset.assetMetadataLocalSpecs', [ticker('ACME'), 1], {
+      url: null,
+      description: 'Yearly',
+      typeDef: null,
+    });
+    await seedAssets(chain);
+
+    const assetId = await getAssetIdForLegacyTicker(ticker('ACME'));
+    expect(byId(chain.rows('MetadataKey'))[`${assetId}/Local/1`]).toMatchObject({
+      assetId,
+      name: 'Coupon',
+      description: 'Yearly',
+    });
+  });
+
+  it("seeds a collection's keys and values under the asset id derived from its ticker", async () => {
+    const chain = fakeChain(6_002_010);
+    chain.put('nft.collectionTicker', [ticker('NFTS')], 3);
+    chain.put('nft.collectionKeys', [3], [{ Local: 1 }]);
+    chain.put('nft.metadataValue', [[3, 1], { Local: 1 }], 'Blue');
+    await seedAssets(chain);
+
+    const assetId = await getAssetIdForLegacyTicker(ticker('NFTS'));
+    expect(byId(chain.rows('NftCollectionKey'))[`${assetId}/Local/1`]).toMatchObject({ assetId });
+    expect(byId(chain.rows('NftMetadata'))[`${assetId}/0000000001/Local/1`]).toMatchObject({
+      nftId: `${assetId}/0000000001`,
+      value: 'Blue',
+    });
   });
 
   it("seeds an agent group's permissions in the form the index stores them", async () => {

@@ -2219,8 +2219,6 @@ type Identity @entity {
   portfolios: [Portfolio!]! @derivedFrom(field: "identity")
   "The assets this identity is currently an agent for. Past memberships are `AssetAgentHistory`"
   agentOf: [AssetAgent!]! @derivedFrom(field: "identity")
-  "The custom agent groups this identity is a member of, across assets"
-  agentGroups: [AgentGroupMembership!] @derivedFrom(field: "member")
   """
   Every key membership this Identity has held, current and historical — see `IdentityKey`.
 
@@ -2556,17 +2554,37 @@ type Investment @entity {
 Current agent membership for an Asset — an Identity authorized to perform actions on its behalf.
 Memberships that have ended are `AssetAgentHistory`.
 
-It carries no group or permissions of its own. An agent's permissions live on the `AgentGroup` it
-belongs to, which is the chain's own arrangement, so a copy here would be a second source that goes
-stale the first time an agent is moved between groups. Reach the group through
-`AgentGroupMembership`, and read an agent's group and permission timeline from `AssetAgentHistory`.
+It names the agent's group and carries no permissions of its own: a custom group's are on its
+`AgentGroup`, and a built-in group's are fixed by the chain. An agent's permission timeline is
+`AssetAgentHistory`.
 """
 type AssetAgent @entity @compositeIndexes(fields: [["asset", "identity"]]) {
   id: ID! # assetId/did
   asset: Asset! @index(unique: false)
   identity: Identity! @index(unique: false)
+  "The kind of group the agent is in now"
+  groupType: AgentGroupType!
+  "The custom group the agent is in; null when `groupType` is a built-in group"
+  customGroup: AgentGroup @index(unique: false)
+  "The event that last changed the agent's group, or added the agent"
   updatedEvent: Event!
   createdEvent: Event!
+}
+
+"""
+The groups an asset's agent can be in, as the chain names them: four built in, and `Custom` for one the asset defines
+"""
+enum AgentGroupType {
+  "May call anything on the asset's behalf"
+  Full
+  "One the asset defines, an `AgentGroup`"
+  Custom
+  "Everything but managing the asset's agents"
+  ExceptMeta
+  "Corporate actions, ballots and capital distributions"
+  PolymeshV1CAA
+  "Issuing, redeeming and controller transfers, and running offerings"
+  PolymeshV1PIA
 }
 
 """
@@ -2595,25 +2613,14 @@ type AssetAgentHistory @entity {
 }
 
 """
-Represents a set of agents authorized to perform actions for a given Asset
+A custom group of agents an Asset defines, with the permissions its members have. The built-in groups have no row; see `AgentGroupType`
 """
 type AgentGroup @entity {
   id: ID! #assetId/group_id
   asset: Asset! @index
   "The group's extrinsic permissions as JSON text: `{\"whole\":null}`, or `these`/`except` a map by pallet name as in `TransactionPermissions`"
   permissions: String!
-  members: [AgentGroupMembership!]! @derivedFrom(field: "group")
-  createdEvent: Event!
-  updatedEvent: Event!
-}
-
-"""
-Represent membership in a group. Tracks which members belong to which groups
-"""
-type AgentGroupMembership @entity {
-  id: ID! #assetId/group_id/member
-  member: Identity! @index(unique: false)
-  group: AgentGroup! @index(unique: false)
+  members: [AssetAgent!]! @derivedFrom(field: "customGroup")
   createdEvent: Event!
   updatedEvent: Event!
 }
@@ -2718,9 +2725,9 @@ type Instruction @entity {
   venue: Venue @index(unique: false)
   type: InstructionTypeEnum!
   "`endBlock` is applicable only when `type` is `SettleOnBlock`"
-  endBlock: Int
+  endBlock: BigInt
   "`endAfterBlock` is applicable only when `type` is `SettleManual`"
-  endAfterBlock: Int
+  endAfterBlock: BigInt
   """
   The trade date, as reported by the chain. UTC, but serialised with no timezone
   marker: a consumer receives `"2021-11-05T13:56:36"` and `new Date(...)` parses it
@@ -2814,7 +2821,7 @@ Represents an off chain receipt
 """
 type OffChainReceipt @entity {
   id: ID!
-  uid: Int! @index(unique: false)
+  uid: BigInt! @index(unique: false)
   signer: Account!
   leg: Leg
   metadata: String
@@ -3160,9 +3167,9 @@ type Proposal @entity {
   "How many times the PIP has been skipped in a snapshot's results"
   skippedCount: Int
   "The block the PIP is scheduled to execute at, once it is scheduled"
-  executionScheduledAt: Int
+  executionScheduledAt: BigInt
   "The block the PIP is scheduled to expire at, once it is scheduled"
-  expiresAt: Int
+  expiresAt: BigInt
   "The event that closed the PIP; null while it is open"
   closedEvent: Event
   totalAyeWeight: BigInt!
@@ -3243,6 +3250,8 @@ type TrustedClaimIssuer @entity {
   id: ID!
   asset: Asset! @index(unique: false)
   issuer: Identity! @index(unique: false)
+  "The claim types the issuer's word counts for on this asset, as JSON text in the form `Compliance.data` holds them: `{\"any\":null}`, or `specific` a list such as `{\"specific\":[{\"accredited\":null},{\"custom\":10}]}`, a custom claim type by its id"
+  trustedFor: String!
   updatedEvent: Event!
   createdEvent: Event!
 }
@@ -3383,6 +3392,8 @@ type Nft @entity {
   nftId: BigInt!
   "The holding the token is in, which names its portfolio or account and identity. Null once burned; the redemption's `AssetTransaction` keeps where it was burned from"
   holding: Holding
+  "The values the token was minted with, such as its image and traits: one for each of its collection's keys"
+  metadata: [NftMetadata!] @derivedFrom(field: "nft")
   "Approvals to move this token"
   approvals: [NftApproval!] @derivedFrom(field: "nft")
   createdEvent: Event!
@@ -3502,7 +3513,12 @@ type Asset @entity {
   ticker: String
   name: String
   isNftCollection: Boolean!
+  "the chain's own id of the asset's NFT collection; null when it has none"
+  nftCollectionId: BigInt @index(unique: false)
+  "The asset type's name. Null while the asset names a custom type no one has registered, which the chain allows for an NFT type; `customTypeId` then holds the id"
   type: String
+  "The custom type the asset names; null for a built-in type. `customTypeId` can name a type that isn't registered, and this is null until it is"
+  customType: CustomAssetType
   fundingRound: String @index(unique: false)
   isDivisible: Boolean!
   isFrozen: Boolean!
@@ -3515,6 +3531,12 @@ type Asset @entity {
   holdings: [Holding!]! @derivedFrom(field: "asset")
   nfts: [Nft!]! @derivedFrom(field: "asset")
   metadata: [AssetMetadata!]! @derivedFrom(field: "asset")
+  "The metadata keys registered for this asset alone; global keys are in none"
+  metadataKeys: [MetadataKey!]! @derivedFrom(field: "asset")
+  "For an NFT collection, the keys each of its tokens is minted with a value for"
+  collectionKeys: [NftCollectionKey!]! @derivedFrom(field: "asset")
+  "For an NFT collection, its tokens' metadata values. Filter by key and value to find tokens by a trait"
+  nftMetadata: [NftMetadata!]! @derivedFrom(field: "asset")
   "for a fungible asset, `asset.assets(id).totalSupply`; for an NFT collection, the number of NFTs in existence, `nft.nftsInCollection(id)` (the chain's `totalSupply` is 0 for a collection)"
   totalSupply: BigInt!
   totalTransfers: BigInt!
@@ -3610,18 +3632,15 @@ enum MetadataScope {
 }
 
 """
-A metadata key registered against an asset, with its current value. Global keys
-applied to an asset also land here; the chain-wide global key registry is `GlobalMetadataKey`.
+An asset's own value for a metadata key. For an NFT collection it describes the collection; each
+token's values are `NftMetadata`. A key with no value here has only its `MetadataKey`.
 """
 type AssetMetadata @entity {
   id: ID! # assetId/scope/keyId
   asset: Asset! @index(unique: false)
-  scope: MetadataScope!
-  "the numeric key id within its scope, as a string"
-  keyId: String!
-  "registered name of the key. For a Global key it is copied from `GlobalMetadataKey`, whose names the chain never changes"
-  name: String
-  "current value, once one has been set"
+  "The key the value is for. `keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  "The value as text, or 0x-prefixed hex when it is not text; null where only its lock or expiry has been set"
   value: String
   "true when the value was set Locked or LockedUntil. A LockedUntil lock ends at `lockedUntil` with no event, so compare that against the current time"
   isLocked: Boolean!
@@ -3634,14 +3653,63 @@ type AssetMetadata @entity {
 }
 
 """
-A chain-wide global metadata key registration (name and id). Asset-scoped applications of a
-global key are `AssetMetadata` rows.
+A metadata key and its definition: `Global` across the chain, or `Local` to one asset. An asset's
+value for a key is `AssetMetadata`.
 """
-type GlobalMetadataKey @entity {
-  id: ID! # global key id
+type MetadataKey @entity {
+  id: ID! # Global/keyId, or assetId/Local/keyId
+  scope: MetadataScope!
+  "The chain's number for the key within its scope: a local key is numbered per asset"
+  keyId: BigInt!
+  "The asset a local key belongs to; null for a global key"
+  asset: Asset
+  "The registered name, which the chain never changes. A local key may share a global key's name"
   name: String! @index(unique: false)
-  "The metadata spec as last registered or updated: JSON text of `{ url, description, typeDef }`, encoded as described on `ArgumentsJson`, so text is text, not hex"
-  spec: String
+  "Where the key is documented"
+  url: String
+  description: String
+  "How a value should be read, as whoever registered the key wrote it. Usually free text, such as `Text` or `Date`; 0x-prefixed hex when it is not text"
+  typeDef: String
+  "What each asset has set for the key"
+  assetValues: [AssetMetadata!] @derivedFrom(field: "key")
+  "The NFT collections whose tokens must each have a value for the key"
+  collectionKeys: [NftCollectionKey!] @derivedFrom(field: "key")
+  "Each token's value for the key"
+  nftValues: [NftMetadata!] @derivedFrom(field: "key")
+  createdEvent: Event!
+  updatedEvent: Event!
+}
+
+"""
+A metadata key every token of an NFT collection is minted with a value for. The keys are chosen when
+the collection is created and never change.
+"""
+type NftCollectionKey @entity {
+  id: ID! # assetId/scope/keyId
+  "The collection"
+  asset: Asset!
+  "`keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  createdEvent: Event!
+  updatedEvent: Event!
+}
+
+"""
+A token's value for one of its collection's keys, such as its image or a trait. It is set when the
+token is minted, never changes, and stays once the token is burned. A token has none when its
+collection has no keys, when it was burned in the block that minted it, or when its values could not
+be read. A token with no image or URI of its own may use the collection's, in `Asset.metadata`.
+"""
+type NftMetadata @entity @compositeIndexes(fields: [["asset", "key"]]) {
+  id: ID! # assetId/padId(nftId)/scope/keyId
+  "The token. `nftId` is the `Nft` row's id, not the token's number"
+  nft: Nft!
+  "The token's collection"
+  asset: Asset!
+  "`keyId` is the `MetadataKey` row's id, such as `Global/4`"
+  key: MetadataKey!
+  "The value as text, or 0x-prefixed hex when it is not text; may be empty. Not indexed, so filter by `assetId` and `keyId` with it"
+  value: String!
   createdEvent: Event!
   updatedEvent: Event!
 }

@@ -56,6 +56,7 @@ export const RELATIONS = `
   legs  created_event_id updated_event_id
   multi_sig_proposal_votes  created_event_id updated_event_id
   multi_sig_proposals  created_event_id extrinsic_id updated_event_id
+  nft_metadata  created_event_id updated_event_id
   nfts  burned_event_id created_event_id updated_event_id
   polyx_entries  counterparty_identity_id created_event_id extrinsic_id
   portfolios  created_event_id updated_event_id

@@ -22,9 +22,9 @@ const READS: Record<string, [number, string]> = {
     2,
     'name and funding round: not in events before 5.1',
   ],
-  'src/mappings/entities/assets/mapNfts.ts': [
-    1,
-    "a collection's ticker before 6.0: an issuance names only the collection",
+  'src/mappings/entities/assets/nftMetadata.ts': [
+    2,
+    "a collection's keys and the values its tokens are minted with: no event carries them",
   ],
   'src/mappings/entities/block/mapChainUpgrade.ts': [
     5,

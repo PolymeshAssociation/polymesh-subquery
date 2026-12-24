@@ -92,11 +92,32 @@ export const storedText = (value: Codec | null | undefined): string | undefined 
   return paddedText(hexToU8a(value.toHex()));
 };
 
-/** `storedText` of a value the chain always gives, such as a required name; `what` names it */
-export const requiredText = (value: Codec | null | undefined, what: string): string => {
-  const text = storedText(value);
+/**
+ * Variable-length bytes that usually hold text, such as a metadata value: `textOrHex` of all of
+ * them, since a trailing NUL is data there and not a fixed width's padding. `""` for empty bytes;
+ * `undefined` for none, such as an `Option`'s `None`.
+ */
+export const bytesText = (value: Codec | null | undefined): string | undefined => {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (isOption(value)) {
+    return value.isNone ? undefined : bytesText(value.unwrap());
+  }
+  return textOrHex(hexToU8a(value.toHex()));
+};
+
+const present = (text: string | undefined, what: string): string => {
   if (text === undefined) {
     throw new UnexpectedShapeError(`${what} was expected to be text, but is absent`);
   }
   return text;
 };
+
+/** `storedText` of a value the chain always gives, such as a required name; `what` names it */
+export const requiredText = (value: Codec | null | undefined, what: string): string =>
+  present(storedText(value), what);
+
+/** `bytesText` of a value the chain always gives; `what` names it */
+export const requiredBytesText = (value: Codec | null | undefined, what: string): string =>
+  present(bytesText(value), what);

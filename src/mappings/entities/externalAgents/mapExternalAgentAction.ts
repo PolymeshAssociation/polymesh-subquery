@@ -300,7 +300,7 @@ class ExternalAgentEventsManager {
        * The `nft` counterparts of `asset.create` / `issue` / `redeem`, under every spec version's
        * names. `NFTPortfolioUpdated` / `NFTHoldingsUpdated` stay out for the reason `asset.Transfer`
        * does: they fire on every transfer. `IssuedNFT` names the collection rather than the asset,
-       * so it resolves through the collection's own storage.
+       * so it resolves through `Asset.nftCollectionId`.
        */
       .add(ModuleIdEnum.nft, [EventIdEnum.NftCollectionCreated, EventIdEnum.RedeemedNFT], 1)
       .add(
@@ -311,7 +311,7 @@ class ExternalAgentEventsManager {
       .add(
         ModuleIdEnum.nft,
         [EventIdEnum.IssuedNFT],
-        async (params, block) => (await assetOfCollection(params[1], block)) as string
+        async params => (await assetOfCollection(params[1])) as string
       )
       .add(
         ModuleIdEnum.externalagents,

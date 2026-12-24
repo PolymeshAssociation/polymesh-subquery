@@ -18,6 +18,14 @@ import { shapesFor } from '../../src/decode/shapes/registry';
 
 const ROOT = join(__dirname, '..', '..');
 
+const NFT_SUPPLY_FIELDS = {
+  nfts: ['nft.NFTPortfolioUpdated', 'nft.NFTHoldingsUpdated'],
+  updateReason: ['nft.NFTPortfolioUpdated', 'nft.NFTHoldingsUpdated'],
+  collectionId: ['nft.IssuedNFT'],
+  nftId: ['nft.IssuedNFT', 'nft.RedeemedNFT'],
+  ticker: ['nft.RedeemedNFT'],
+};
+
 /**
  * Fields a handler reads only in its branch for some events, or some eras of one: field to those
  * events, as `pallet.Event`, or `pallet.Event@from` for the shape starting at that spec version.
@@ -39,6 +47,10 @@ const BRANCHED: Record<string, Record<string, string[]>> = {
     scheduleId: ['checkpoint.ScheduleRemoved@6000000'],
     schedule: ['checkpoint.ScheduleRemoved@6000000'],
   },
+  // `supplyChange` reads the block's other NFT events, each by its own name's fields
+  handleNftHoldingsUpdates: NFT_SUPPLY_FIELDS,
+  handleLegacyNftIssued: NFT_SUPPLY_FIELDS,
+  handleLegacyNftRedeemed: NFT_SUPPLY_FIELDS,
   // before v8 it reads by position; by name only `SlashReported`, and every event from v8.
   // `expiredNominators` is read off the block's own `InvalidatedNominators` record, not the event.
   handleStakingEvent: {

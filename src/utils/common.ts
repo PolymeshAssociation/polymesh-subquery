@@ -168,8 +168,16 @@ export const getNumberValue = (item: Codec): number => {
   return Number(getTextValue(item));
 };
 
+/**
+ * The date of a chain moment, in Unix milliseconds. The sender of a transaction picks most of them
+ * from a whole `u64`, which reaches past what a `Date` holds, so any later than `END_OF_TIME` is
+ * given as that. `moment` can be the hex text that a `u64` too large for a JSON number has as JSON.
+ */
+export const dateOfMoment = (moment: string | number): Date =>
+  new Date(Math.min(Number(moment), Number(END_OF_TIME)));
+
 export const getDateValue = (item: Codec): Date | undefined => {
-  return item?.toString().trim().length > 0 ? new Date(Number(item.toString())) : undefined;
+  return item?.toString().trim().length > 0 ? dateOfMoment(item.toString()) : undefined;
 };
 
 export const getBigIntValue = (item: Codec): bigint => {

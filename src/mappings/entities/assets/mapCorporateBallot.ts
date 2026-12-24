@@ -7,8 +7,8 @@ import {
   CorporateBallot,
   CorporateBallotVote,
 } from '../../../types';
-import { getBooleanValue, getCaIdValue } from '../../../utils';
-import { fieldOf, isObject, itemsOf, jsonOf } from '../../../utils/codec';
+import { dateOfMoment, getBooleanValue, getCaIdValue } from '../../../utils';
+import { fieldOf, isMoment, isObject, itemsOf, jsonOf } from '../../../utils/codec';
 import { extractArgs, getOrAnomaly } from '../common';
 import { caId } from './mapCorporateAction';
 import { storedText } from '../../../utils/text';
@@ -17,8 +17,8 @@ import { storedText } from '../../../utils/text';
  * `corporateBallot` pallet handlers. All six events have one shape in every runtime.
  */
 interface RangeJson {
-  start: number;
-  end: number;
+  start: number | string;
+  end: number | string;
 }
 
 interface MotionJson {
@@ -34,7 +34,7 @@ interface MetaJson {
 }
 
 const isRange = (json: unknown): json is RangeJson =>
-  isObject(json) && typeof json.start === 'number' && typeof json.end === 'number';
+  isObject(json) && isMoment(json.start) && isMoment(json.end);
 
 const isMeta = (json: unknown): json is MetaJson =>
   isObject(json) &&
@@ -98,8 +98,8 @@ export const ballotRow = (
     id,
     assetId,
     corporateActionId,
-    startDate: new Date(start),
-    endDate: new Date(end),
+    startDate: dateOfMoment(start),
+    endDate: dateOfMoment(end),
     meta: decodeMeta(meta),
     rcv: getBooleanValue(rcv),
     isRemoved: false,
@@ -173,8 +173,8 @@ export const handleBallotRangeChanged = async (event: SubstrateEvent): Promise<v
 
   const range = jsonOf(rawRange, isRange, 'BallotTimeRange');
 
-  ballot.startDate = new Date(range.start);
-  ballot.endDate = new Date(range.end);
+  ballot.startDate = dateOfMoment(range.start);
+  ballot.endDate = dateOfMoment(range.end);
   ballot.updatedEventId = blockEventId;
 
   await ballot.save();

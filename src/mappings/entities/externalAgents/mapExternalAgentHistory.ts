@@ -2,7 +2,6 @@ import { Codec } from '@polkadot/types/types';
 import { SubstrateEvent } from '@subql/types';
 import {
   AgentGroup as AgentGroupEntity,
-  AgentGroupMembership,
   AgentHistoryType,
   AssetAgent,
   AssetAgentHistory,
@@ -11,7 +10,16 @@ import { decodeEvent } from '../../../decode';
 import { getAllByFields, getAssetId, specVersionOf } from '../../../utils';
 import { blockEvents } from '../../../utils/blockEvents';
 import { extractArgs, getOrAnomaly } from '../common';
-import { writeAssetAgent } from './mapExternalAgent';
+import {
+  AgentGroup,
+  agentGroupFields,
+  ExceptMetaAG,
+  FullAG,
+  isCustom,
+  PolymeshV1CAAAG,
+  PolymeshV1PIAAG,
+  writeAssetAgent,
+} from './mapExternalAgent';
 import {
   canonicalExtrinsicPermissions,
   ExtrinsicPermissionsJson,
@@ -60,16 +68,16 @@ export const handleGroupPermissionsUpdated = async (event: SubstrateEvent): Prom
   ag.updatedEventId = blockEventId;
 
   const promises = [ag.save()];
-  const members = await getAllByFields<AgentGroupMembership>('AgentGroupMembership', [
-    ['groupId', '=', `${assetId}/${group}`],
+  const members = await getAllByFields<AssetAgent>('AssetAgent', [
+    ['customGroupId', '=', `${assetId}/${group}`],
   ]);
 
   for (const member of members) {
     promises.push(
       AssetAgentHistory.create({
-        id: `${blockEventId}/${member.memberId}`,
+        id: `${blockEventId}/${member.identityId}`,
         assetId,
-        identityId: member.memberId,
+        identityId: member.identityId,
         type: AgentHistoryType.AgentPermissionsChanged,
         permissions,
         createdEventId: blockEventId,
@@ -80,14 +88,15 @@ export const handleGroupPermissionsUpdated = async (event: SubstrateEvent): Prom
 };
 
 export const handleAgentAdded = async (event: SubstrateEvent): Promise<void> => {
-  const { block } = extractArgs(event);
+  const { block, blockEventId } = extractArgs(event);
   const { agentDid: rawDid, assetId: rawAssetId, group: agentGroup } = decodeEvent(event);
 
-  await recordAgentAdded(
+  await addExternalAgentHistory(
     await getAssetId(rawAssetId, block),
-    rawDid.toString(),
     agentGroup.toJSON() as AgentGroup,
-    event
+    rawDid.toString(),
+    AgentHistoryType.AgentAdded,
+    blockEventId
   );
 };
 
@@ -119,29 +128,12 @@ export const handleCreatorAgent = async (event: SubstrateEvent): Promise<void> =
   }
   const did = callerDid.toString();
   const assetId = await getAssetId(rawAssetId, block);
+  const group: FullAG = { full: null };
 
   await Promise.all([
-    writeAssetAgent(assetId, did, blockEventId),
-    recordAgentAdded(assetId, did, { full: null }, event),
-  ]);
-};
-
-const recordAgentAdded = async (
-  assetId: string,
-  did: string,
-  group: AgentGroup,
-  event: SubstrateEvent
-): Promise<void> => {
-  const { blockEventId } = extractArgs(event);
-  const promises = [
+    writeAssetAgent(assetId, did, group, blockEventId),
     addExternalAgentHistory(assetId, group, did, AgentHistoryType.AgentAdded, blockEventId),
-  ];
-
-  // Only keep track of membership for custom agent groups.
-  if (isCustom(group)) {
-    promises.push(addAgentGroupMembership(blockEventId, assetId, group, did));
-  }
-  await Promise.all(promises);
+  ]);
 };
 
 export const handleGroupChanged = async (event: SubstrateEvent): Promise<void> => {
@@ -152,16 +144,18 @@ export const handleGroupChanged = async (event: SubstrateEvent): Promise<void> =
   const group = agentGroup.toJSON() as AgentGroup;
   const assetId = await getAssetId(rawAssetId, block);
 
-  // first, as it matches on the member and would also remove the row written below
-  await removeMember(did, assetId);
-
+  const agent = await getOrAnomaly(
+    id => AssetAgent.get(id),
+    `${assetId}/${did}`,
+    'AssetAgent',
+    event
+  );
   const promises = [
     addExternalAgentHistory(assetId, group, did, AgentHistoryType.GroupChanged, blockEventId),
   ];
-
-  // Only keep track of membership for custom agent groups.
-  if (isCustom(group)) {
-    promises.push(addAgentGroupMembership(blockEventId, assetId, group, did));
+  if (agent) {
+    Object.assign(agent, agentGroupFields(assetId, group), { updatedEventId: blockEventId });
+    promises.push(agent.save());
   }
   await Promise.all(promises);
 };
@@ -173,18 +167,13 @@ export async function handleAgentRemoved(event: SubstrateEvent): Promise<void> {
   const did = agentDid.toString();
   const assetId = await getAssetId(rawAssetId, block);
 
-  const promises = [
-    removeMember(did, assetId),
-    AssetAgentHistory.create({
-      id: `${blockEventId}/${did}`,
-      assetId,
-      identityId: did,
-      type: AgentHistoryType.AgentRemoved,
-      createdEventId: blockEventId,
-    }).save(),
-  ];
-
-  await Promise.all(promises);
+  await AssetAgentHistory.create({
+    id: `${blockEventId}/${did}`,
+    assetId,
+    identityId: did,
+    type: AgentHistoryType.AgentRemoved,
+    createdEventId: blockEventId,
+  }).save();
 }
 
 const addExternalAgentHistory = async (
@@ -208,44 +197,7 @@ const addExternalAgentHistory = async (
   }).save();
 };
 
-const addAgentGroupMembership = (
-  blockEventId: string,
-  assetId: string,
-  group: CustomAG,
-  did: string
-): Promise<void> => {
-  return AgentGroupMembership.create({
-    id: `${assetId}/${group.custom}/${did}`,
-    memberId: did,
-    groupId: `${assetId}/${group.custom}`,
-    createdEventId: blockEventId,
-    updatedEventId: blockEventId,
-  }).save();
-};
-
-const removeMember = async (did: string, assetId: string) => {
-  const memberships = await getAllByFields<AgentGroupMembership>('AgentGroupMembership', [
-    ['memberId', '=', did],
-  ]);
-
-  const memberIds = memberships
-    .filter(({ groupId }) => groupId.split('/')[0] === assetId)
-    .map(({ id }) => id);
-
-  if (memberIds.length > 0) {
-    await store.bulkRemove('AgentGroupMembership', memberIds);
-  }
-};
-
-type AgentGroup = FullAG | CustomAG | ExceptMetaAG | PolymeshV1CAAAG | PolymeshV1PIAAG;
-type FullAG = { full: null };
-type CustomAG = { custom: number };
-type ExceptMetaAG = { exceptMeta: null };
-type PolymeshV1CAAAG = { polymeshV1CAA: null };
-type PolymeshV1PIAAG = { polymeshV1PIA: null };
-
 const isFull = (ag: AgentGroup): ag is FullAG => (ag as FullAG).full === null;
-const isCustom = (ag: AgentGroup): ag is CustomAG => (ag as CustomAG).custom !== undefined;
 const isExceptMeta = (ag: AgentGroup): ag is ExceptMetaAG =>
   (ag as ExceptMetaAG).exceptMeta === null;
 const isCAA = (ag: AgentGroup): ag is PolymeshV1CAAAG =>
@@ -325,7 +277,6 @@ export async function handleOwnerReplacedAsAgent(event: SubstrateEvent): Promise
 
   await Promise.all([
     AssetAgent.remove(agentId),
-    removeMember(did, assetId),
     AssetAgentHistory.create({
       id: `${blockEventId}/${did}`,
       assetId,

@@ -6,7 +6,8 @@
 import { TypeRegistry } from '@polkadot/types';
 import { Codec } from '@polkadot/types/types';
 import { VM } from 'vm2';
-import { requiredText, storedText } from '../../src/utils/text';
+import { bytesText, requiredBytesText, requiredText, storedText } from '../../src/utils/text';
+import { UnexpectedShapeError } from '../../src/utils/codec';
 import { inSandbox } from './sandbox';
 
 const registry = new TypeRegistry();
@@ -45,6 +46,26 @@ describe('requiredText', () => {
   });
 });
 
+describe('bytesText', () => {
+  it.each([
+    ['text', as('Bytes', 'Rarity'), 'Rarity'],
+    ['a trailing NUL', as('Bytes', '0x05000000'), '0x05000000'],
+    ['only NULs', as('Bytes', '0x00000000'), '0x00000000'],
+    ['bytes that are not UTF-8', as('Bytes', '0xff61'), '0xff61'],
+    ['nothing', as('Bytes', ''), ''],
+    ["an Option's text", as('Option<Bytes>', 'Text'), 'Text'],
+    ['an empty Option', as('Option<Bytes>'), undefined],
+    ['no value', undefined, undefined],
+  ])('keeps every byte of %s', (_, value, expected) => {
+    expect(bytesText(value)).toBe(expected);
+  });
+
+  it('names a required value that is absent', () => {
+    expect(requiredBytesText(as('Bytes', ''), 'a key name')).toBe('');
+    expect(() => requiredBytesText(undefined, 'a key name')).toThrow(UnexpectedShapeError);
+  });
+});
+
 describe('storedText inside the mappings sandbox', () => {
   const sandboxed = inSandbox(
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -58,5 +79,10 @@ describe('storedText inside the mappings sandbox', () => {
   it('reads a codec from the other side of the bridge, without instanceof', () => {
     const bridged = new VM().run(`({ toHex: () => '0x2050422020' })`) as Codec;
     expect(sandboxed().storedText(bridged)).toBe(' PB  ');
+  });
+
+  it('reads variable-length bytes there too', () => {
+    expect(sandboxed().bytesText(as('Bytes', 'Café — 株式'))).toBe('Café — 株式');
+    expect(sandboxed().bytesText(as('Bytes', '0x0500'))).toBe('0x0500');
   });
 });
