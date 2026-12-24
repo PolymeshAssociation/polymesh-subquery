@@ -2219,8 +2219,6 @@ type Identity @entity {
   portfolios: [Portfolio!]! @derivedFrom(field: "identity")
   "The assets this identity is currently an agent for. Past memberships are `AssetAgentHistory`"
   agentOf: [AssetAgent!]! @derivedFrom(field: "identity")
-  "The custom agent groups this identity is a member of, across assets"
-  agentGroups: [AgentGroupMembership!] @derivedFrom(field: "member")
   """
   Every key membership this Identity has held, current and historical — see `IdentityKey`.
 
@@ -2556,17 +2554,37 @@ type Investment @entity {
 Current agent membership for an Asset — an Identity authorized to perform actions on its behalf.
 Memberships that have ended are `AssetAgentHistory`.
 
-It carries no group or permissions of its own. An agent's permissions live on the `AgentGroup` it
-belongs to, which is the chain's own arrangement, so a copy here would be a second source that goes
-stale the first time an agent is moved between groups. Reach the group through
-`AgentGroupMembership`, and read an agent's group and permission timeline from `AssetAgentHistory`.
+It names the agent's group and carries no permissions of its own: a custom group's are on its
+`AgentGroup`, and a built-in group's are fixed by the chain. An agent's permission timeline is
+`AssetAgentHistory`.
 """
 type AssetAgent @entity @compositeIndexes(fields: [["asset", "identity"]]) {
   id: ID! # assetId/did
   asset: Asset! @index(unique: false)
   identity: Identity! @index(unique: false)
+  "The kind of group the agent is in now"
+  groupType: AgentGroupType!
+  "The custom group the agent is in; null when `groupType` is a built-in group"
+  customGroup: AgentGroup @index(unique: false)
+  "The event that last changed the agent's group, or added the agent"
   updatedEvent: Event!
   createdEvent: Event!
+}
+
+"""
+The groups an asset's agent can be in, as the chain names them: four built in, and `Custom` for one the asset defines
+"""
+enum AgentGroupType {
+  "May call anything on the asset's behalf"
+  Full
+  "One the asset defines, an `AgentGroup`"
+  Custom
+  "Everything but managing the asset's agents"
+  ExceptMeta
+  "Corporate actions, ballots and capital distributions"
+  PolymeshV1CAA
+  "Issuing, redeeming and controller transfers, and running offerings"
+  PolymeshV1PIA
 }
 
 """
@@ -2595,25 +2613,14 @@ type AssetAgentHistory @entity {
 }
 
 """
-Represents a set of agents authorized to perform actions for a given Asset
+A custom group of agents an Asset defines, with the permissions its members have. The built-in groups have no row; see `AgentGroupType`
 """
 type AgentGroup @entity {
   id: ID! #assetId/group_id
   asset: Asset! @index
   "The group's extrinsic permissions as JSON text: `{\"whole\":null}`, or `these`/`except` a map by pallet name as in `TransactionPermissions`"
   permissions: String!
-  members: [AgentGroupMembership!]! @derivedFrom(field: "group")
-  createdEvent: Event!
-  updatedEvent: Event!
-}
-
-"""
-Represent membership in a group. Tracks which members belong to which groups
-"""
-type AgentGroupMembership @entity {
-  id: ID! #assetId/group_id/member
-  member: Identity! @index(unique: false)
-  group: AgentGroup! @index(unique: false)
+  members: [AssetAgent!]! @derivedFrom(field: "customGroup")
   createdEvent: Event!
   updatedEvent: Event!
 }

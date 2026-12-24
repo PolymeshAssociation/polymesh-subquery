@@ -32,7 +32,6 @@ const ASSET_ENTITIES = [
   'AssetMetadata',
   'AgentGroup',
   'AssetAgent',
-  'AgentGroupMembership',
   'Checkpoint',
   'CheckpointSchedule',
   'AssetMandatoryMediator',
@@ -302,12 +301,17 @@ describe('from 7.0', () => {
     });
   });
 
-  it('seeds the agents, the custom groups and their members', () => {
+  it('seeds the agents with their groups, and the custom groups', () => {
     expect(Object.keys(rows('AssetAgent')).sort()).toEqual(
       [`${ASSET}/${AGENT}`, `${ASSET}/${OWNER}`].sort()
     );
     expect(rows('AgentGroup')[`${ASSET}/1`]).toMatchObject({ assetId: ASSET });
-    expect(Object.keys(rows('AgentGroupMembership'))).toEqual([`${ASSET}/1/${AGENT}`]);
+    expect(rows('AssetAgent')[`${ASSET}/${OWNER}`].groupType).toBe('Full');
+    expect(rows('AssetAgent')[`${ASSET}/${OWNER}`].customGroupId).toBeUndefined();
+    expect(rows('AssetAgent')[`${ASSET}/${AGENT}`]).toMatchObject({
+      groupType: 'Custom',
+      customGroupId: `${ASSET}/1`,
+    });
   });
 
   it('seeds the checkpoints, and the schedule the chain still holds', () => {

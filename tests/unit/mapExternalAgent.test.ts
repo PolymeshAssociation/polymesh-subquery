@@ -9,6 +9,7 @@ import {
   handleCreatorAgent,
   handleGroupChanged,
   handleGroupCreated,
+  handleGroupPermissionsUpdated,
 } from '../../src/mappings/entities/externalAgents/mapExternalAgentHistory';
 import { getAssetIdForLegacyTicker } from '../../src/utils/assets';
 import { codec, mockStore, tupleEvent } from './helpers';
@@ -41,7 +42,8 @@ describe('AgentAdded — one event, three tables', () => {
     const [agent] = Object.values(db.AssetAgent) as any[];
     const [history] = Object.values(db.AssetAgentHistory) as any[];
 
-    expect(agent).toMatchObject({ assetId: ASSET_ID, identityId: DID_A });
+    expect(agent).toMatchObject({ assetId: ASSET_ID, identityId: DID_A, groupType: 'Full' });
+    expect(agent.customGroupId).toBeUndefined();
     expect(history).toMatchObject({
       assetId: ASSET_ID,
       identityId: DID_A,
@@ -273,7 +275,12 @@ describe('the creator of a new asset', () => {
 
     const assetId = await getAssetIdForLegacyTicker(ticker);
     expect(Object.values(db.AssetAgent ?? {})).toEqual([
-      expect.objectContaining({ id: `${assetId}/${DID_A}`, assetId, identityId: DID_A }),
+      expect.objectContaining({
+        id: `${assetId}/${DID_A}`,
+        assetId,
+        identityId: DID_A,
+        groupType: 'Full',
+      }),
     ]);
     expect(Object.values(db.AssetAgentHistory ?? {})).toEqual([
       expect.objectContaining({ assetId, identityId: DID_A, type: 'AgentAdded' }),
@@ -324,31 +331,108 @@ describe('NFT controller transfers recorded as agent actions', () => {
   });
 });
 
-describe('GroupChanged into a custom group', () => {
-  it('keeps the membership it writes, when the store read yields first', async () => {
-    const db = mockStore({
-      AgentGroup: { [`${ASSET_ID}/1`]: { id: `${ASSET_ID}/1`, permissions: '{}' } },
+describe("an agent's group", () => {
+  const AGENT_ID = `${ASSET_ID}/${DID_A}`;
+  const CREATED = '0000000900/0000000001';
+  const customGroup = (group: number) => ({
+    id: `${ASSET_ID}/${group}`,
+    assetId: ASSET_ID,
+    permissions: '{"whole":null}',
+  });
+  const agentIn = (groupType: string, customGroupId?: string) => ({
+    AssetAgent: {
+      [AGENT_ID]: {
+        id: AGENT_ID,
+        assetId: ASSET_ID,
+        identityId: DID_A,
+        groupType,
+        customGroupId,
+        createdEventId: CREATED,
+        updatedEventId: CREATED,
+      },
+    },
+    AgentGroup: { [`${ASSET_ID}/1`]: customGroup(1), [`${ASSET_ID}/2`]: customGroup(2) },
+  });
+  const changedTo = (group: unknown) =>
+    tupleEvent({
+      section: 'externalAgents',
+      method: 'GroupChanged',
+      data: [codec(DID_A), codec(ASSET_ID), codec(DID_A), codec(group)],
     });
-    const read = getByFields().getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
-    getByFields().mockImplementation(async (...args: unknown[]) => {
-      await new Promise(resolve => setImmediate(resolve));
-      return read(...args);
-    });
-    ((globalThis as any).store.bulkRemove as jest.Mock).mockImplementation(
-      (entity: string, ids: string[]) => {
-        ids.forEach(id => delete db[entity][id]);
-        return Promise.resolve();
-      }
-    );
 
-    await handleGroupChanged(
+  it.each([
+    [{ full: null }, 'Full', undefined],
+    [{ exceptMeta: null }, 'ExceptMeta', undefined],
+    [{ polymeshV1CAA: null }, 'PolymeshV1CAA', undefined],
+    [{ polymeshV1PIA: null }, 'PolymeshV1PIA', undefined],
+    [{ custom: 1 }, 'Custom', `${ASSET_ID}/1`],
+  ])('is stored when the agent is added to %j', async (group, groupType, customGroupId) => {
+    const db = mockStore();
+
+    await handleExternalAgentAdded(
       tupleEvent({
         section: 'externalAgents',
-        method: 'GroupChanged',
-        data: [codec(DID_A), codec(ASSET_ID), codec(DID_A), codec({ custom: 1 })],
+        method: 'AgentAdded',
+        data: [codec(DID_A), codec(ASSET_ID), codec(group)],
       })
     );
 
-    expect(Object.keys(db.AgentGroupMembership ?? {})).toHaveLength(1);
+    expect(db.AssetAgent[AGENT_ID].groupType).toBe(groupType);
+    expect(db.AssetAgent[AGENT_ID].customGroupId).toBe(customGroupId);
+  });
+
+  it.each([
+    ['a built-in to a custom group', 'Full', undefined, { custom: 0 }, 'Custom', `${ASSET_ID}/0`],
+    [
+      'one custom group to another',
+      'Custom',
+      `${ASSET_ID}/1`,
+      { custom: 2 },
+      'Custom',
+      `${ASSET_ID}/2`,
+    ],
+    ['a custom to a built-in group', 'Custom', `${ASSET_ID}/1`, { full: null }, 'Full', undefined],
+  ])('follows a change from %s', async (_, from, fromId, group, groupType, customGroupId) => {
+    const rows = agentIn(from, fromId);
+    const db = mockStore({
+      ...rows,
+      AgentGroup: { ...rows.AgentGroup, [`${ASSET_ID}/0`]: customGroup(0) },
+    });
+
+    await handleGroupChanged(changedTo(group));
+
+    const agent = db.AssetAgent[AGENT_ID];
+    expect(agent.groupType).toBe(groupType);
+    expect(agent.customGroupId).toBe(customGroupId);
+    expect(agent.createdEventId).toBe(CREATED);
+    expect(agent.updatedEventId).not.toBe(CREATED);
+  });
+
+  it("records a custom group's new permissions in its members' history, and no one else's", async () => {
+    const rows = agentIn('Custom', `${ASSET_ID}/1`);
+    const db = mockStore({
+      ...rows,
+      AssetAgent: {
+        ...rows.AssetAgent,
+        other: { id: 'other', assetId: ASSET_ID, identityId: '0xother', groupType: 'Full' },
+      },
+    });
+    getByFields().mockImplementation(async (entity: string, filter: [string, string, unknown][]) =>
+      Object.values(db[entity]).filter(row =>
+        filter.every(([field, , value]) => (row as any)[field] === value)
+      )
+    );
+
+    await handleGroupPermissionsUpdated(
+      tupleEvent({
+        section: 'externalAgents',
+        method: 'GroupPermissionsUpdated',
+        data: [codec(DID_A), codec(ASSET_ID), codec(1), codec({ these: {} })],
+      })
+    );
+
+    expect(Object.values(db.AssetAgentHistory)).toEqual([
+      expect.objectContaining({ identityId: DID_A, type: 'AgentPermissionsChanged' }),
+    ]);
   });
 });

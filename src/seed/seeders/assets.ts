@@ -7,7 +7,6 @@ import {
 } from '../../mappings/entities/assets/mapCheckpoint';
 import {
   AgentGroup,
-  AgentGroupMembership,
   Asset,
   AssetAgent,
   AssetDocument,
@@ -32,6 +31,10 @@ import {
   getTextValue,
   hexToString,
 } from '../../utils/common';
+import {
+  AgentGroup as ChainAgentGroup,
+  agentGroupFields,
+} from '../../mappings/entities/externalAgents/mapExternalAgent';
 import { pageRows, SeedContext, Seeder } from '../seeder';
 import { ChainSnapshot, Entry, StorageRef } from '../snapshot';
 import { assetIdOf, assetIds, identityHoldings } from './assetKeys';
@@ -310,35 +313,15 @@ export const assetAgentSeeder: Seeder<AssetAgent> = {
   entity: 'AssetAgent',
   reads: ['externalAgents.groupOfAgent'],
   rows: (snap, ctx) =>
-    byAsset(snap, 'externalAgents.groupOfAgent', ({ args }, assetId) => [
+    byAsset(snap, 'externalAgents.groupOfAgent', ({ args, value }, assetId) => [
       AssetAgent.create({
         id: `${assetId}/${args[1].toString()}`,
         assetId,
         identityId: args[1].toString(),
+        ...agentGroupFields(assetId, value.toJSON() as unknown as ChainAgentGroup),
         ...created(ctx),
       }),
     ]),
-};
-
-/** An agent's membership of a custom group; the built-in groups keep none */
-export const agentGroupMembershipSeeder: Seeder<AgentGroupMembership> = {
-  entity: 'AgentGroupMembership',
-  reads: ['externalAgents.groupOfAgent'],
-  rows: (snap, ctx) =>
-    byAsset(snap, 'externalAgents.groupOfAgent', ({ args, value }, assetId) => {
-      const group = (value.toJSON() as { custom?: number } | null)?.custom;
-      const did = args[1].toString();
-      return group === undefined || group === null
-        ? []
-        : [
-            AgentGroupMembership.create({
-              id: `${assetId}/${group}/${did}`,
-              memberId: did,
-              groupId: `${assetId}/${group}`,
-              ...created(ctx),
-            }),
-          ];
-    }),
 };
 
 /** A checkpoint, with its moment and total supply */

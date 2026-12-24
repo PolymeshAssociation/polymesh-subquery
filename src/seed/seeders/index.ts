@@ -1,6 +1,5 @@
 import { Seeder } from '../seeder';
 import {
-  agentGroupMembershipSeeder,
   agentGroupSeeder,
   assetAgentSeeder,
   assetDocumentSeeder,
@@ -93,7 +92,6 @@ export const SEEDERS: Seeder[] = [
   assetMetadataSeeder,
   agentGroupSeeder,
   assetAgentSeeder,
-  agentGroupMembershipSeeder,
   checkpointSeeder,
   checkpointScheduleSeeder,
   assetMandatoryMediatorSeeder,
