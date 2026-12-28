@@ -66,6 +66,8 @@ export interface RuntimeSnapshot {
   namedEvents: Record<string, string[]>;
   /** Section id to snake_cased call names */
   calls: Record<string, string[]>;
+  /** The reasons a balance or holdings update can carry */
+  updateReasons?: string[];
 }
 
 export interface ArityFixture {
@@ -74,6 +76,10 @@ export interface ArityFixture {
   modules: Record<string, Record<string, number>>;
   /** Per module, the events that name their fields, and so need no registered shape */
   named?: Record<string, string[]>;
+  /** The event names of every pallet not in `modules`, whose shapes are not captured */
+  otherEvents?: Record<string, string[]>;
+  /** The reasons a balance or holdings update can carry, each decided as an agent action or not */
+  updateReasons?: string[];
 }
 
 /** `camelToSnakeCase` from `src/utils/common`, repeated so this script pulls in no runtime code */
@@ -97,6 +103,17 @@ const variantsOf = (registry: TypeRegistry, lookupId: number) => {
   return type.def.isVariant ? type.def.asVariant.variants : [];
 };
 
+/** Variant names of the reason type, `PortfolioUpdateReason` until 8.0 renamed it */
+const updateReasonsOf = (metadata: Metadata): string[] | undefined => {
+  const reason = metadata.asLatest.lookup.types.find(({ type }) =>
+    ['HoldingsUpdateReason', 'PortfolioUpdateReason'].includes(type.path.at(-1)?.toString() ?? '')
+  );
+
+  return reason?.type.def.asVariant.variants
+    .map(variant => variant.name.toString())
+    .sort((a, b) => a.localeCompare(b));
+};
+
 export const snapshotFromMetadata = (
   registry: TypeRegistry,
   metadata: Metadata,
@@ -110,6 +127,7 @@ export const snapshotFromMetadata = (
     events: {},
     namedEvents: {},
     calls: {},
+    updateReasons: updateReasonsOf(metadata),
   };
 
   for (const pallet of metadata.asLatest.pallets) {
@@ -421,6 +439,18 @@ export const arityFixtureFor = (snapshot: RuntimeSnapshot): ArityFixture => ({
       snapshot.namedEvents[moduleId],
     ])
   ),
+  otherEvents: Object.fromEntries(
+    Object.entries(snapshot.events)
+      .filter(
+        ([moduleId, events]) => !CAPTURED_MODULES.includes(moduleId) && Object.keys(events).length
+      )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([moduleId, events]) => [
+        moduleId,
+        Object.keys(events).sort((a, b) => a.localeCompare(b)),
+      ])
+  ),
+  updateReasons: snapshot.updateReasons,
 });
 
 // Entry point

@@ -313,5 +313,289 @@
       "ValidatorPrefsSet",
       "Withdrawn"
     ]
-  }
+  },
+  "otherEvents": {
+    "capitalDistribution": [
+      "BenefitClaimed",
+      "Created",
+      "Reclaimed",
+      "Removed"
+    ],
+    "committeeMembership": [
+      "ActiveLimitChanged",
+      "MemberAdded",
+      "MemberRemoved",
+      "MemberRevoked",
+      "MembersReset",
+      "MembersSwapped"
+    ],
+    "complianceManager": [
+      "AssetCompliancePaused",
+      "AssetComplianceReplaced",
+      "AssetComplianceReset",
+      "AssetComplianceResumed",
+      "ComplianceRequirementChanged",
+      "ComplianceRequirementCreated",
+      "ComplianceRequirementRemoved",
+      "TrustedDefaultClaimIssuerAdded",
+      "TrustedDefaultClaimIssuerRemoved"
+    ],
+    "confidentialAssets": [
+      "AccountAssetRegistered",
+      "AccountCurveTreeRootUpdated",
+      "AccountRegistered",
+      "AccountStateLeafInserted",
+      "AccountStateUpdated",
+      "AssetCreated",
+      "AssetCurveTreeRootUpdated",
+      "AssetFrozen",
+      "AssetMinted",
+      "AssetStateLeafUpdated",
+      "AssetUnfrozen",
+      "AssetUpdated",
+      "EncryptionKeyDistributed",
+      "EncryptionKeyRegistered",
+      "FeeAccountCurveTreeRootUpdated",
+      "FeeAccountDeposited",
+      "FeeAccountStateLeafInserted",
+      "FeeAccountStateUpdated",
+      "FeeAccountUpdated",
+      "FeeAccountWithdrawn",
+      "MediatorAffirmed",
+      "MediatorRejected",
+      "ReceiverAffirmationReverted",
+      "ReceiverAffirmed",
+      "ReceiverClaimed",
+      "RelayerBatchedProofs",
+      "RequiredClaimRemoved",
+      "RequiredClaimSet",
+      "SenderAffirmationReverted",
+      "SenderAffirmed",
+      "SenderCounterUpdated",
+      "SettlementCreated",
+      "SettlementStatusUpdated"
+    ],
+    "didRegistrars": [
+      "ActiveLimitChanged",
+      "MemberAdded",
+      "MemberRemoved",
+      "MemberRevoked",
+      "MembersReset",
+      "MembersSwapped"
+    ],
+    "electionProviderMultiPhase": [
+      "ElectionFailed",
+      "ElectionFinalized",
+      "PhaseTransitioned",
+      "Rewarded",
+      "Slashed",
+      "SolutionStored"
+    ],
+    "grandpa": [
+      "NewAuthorities",
+      "Paused",
+      "Resumed"
+    ],
+    "historical": [
+      "RootsPruned",
+      "RootStored"
+    ],
+    "imOnline": [
+      "AllGood",
+      "HeartbeatReceived",
+      "SomeOffline"
+    ],
+    "indices": [
+      "DepositPoked",
+      "IndexAssigned",
+      "IndexFreed",
+      "IndexFrozen"
+    ],
+    "multiBlockMigrations": [
+      "HistoricCleared",
+      "MigrationAdvanced",
+      "MigrationCompleted",
+      "MigrationFailed",
+      "MigrationSkipped",
+      "UpgradeCompleted",
+      "UpgradeFailed",
+      "UpgradeStarted"
+    ],
+    "offences": [
+      "Offence"
+    ],
+    "pips": [
+      "ActivePipLimitChanged",
+      "DefaultEnactmentPeriodChanged",
+      "ExecutionCancellingFailed",
+      "ExecutionScheduled",
+      "ExecutionSchedulingFailed",
+      "ExpiryScheduled",
+      "ExpirySchedulingFailed",
+      "HistoricalPipsPruned",
+      "MaxPipSkipCountChanged",
+      "MinimumProposalDepositChanged",
+      "PendingPipExpiryChanged",
+      "PipClosed",
+      "PipSkipped",
+      "ProposalCreated",
+      "ProposalRefund",
+      "ProposalStateUpdated",
+      "SnapshotCleared",
+      "SnapshotResultsEnacted",
+      "SnapshotTaken",
+      "Voted"
+    ],
+    "polymeshCommittee": [
+      "Approved",
+      "Executed",
+      "ExpiresAfterUpdated",
+      "FinalVotes",
+      "Proposed",
+      "Rejected",
+      "ReleaseCoordinatorUpdated",
+      "Voted",
+      "VoteRetracted",
+      "VoteThresholdUpdated"
+    ],
+    "preimage": [
+      "Cleared",
+      "Noted",
+      "Requested"
+    ],
+    "protocolFee": [
+      "CoefficientSet",
+      "FeeCharged",
+      "FeeSet"
+    ],
+    "revive": [
+      "ContractEmitted",
+      "EthExtrinsicRevert",
+      "Instantiated"
+    ],
+    "scheduler": [
+      "AgendaIncomplete",
+      "CallUnavailable",
+      "Canceled",
+      "Dispatched",
+      "PeriodicFailed",
+      "PermanentlyOverweight",
+      "RetryCancelled",
+      "RetryFailed",
+      "RetrySet",
+      "Scheduled"
+    ],
+    "session": [
+      "NewQueued",
+      "NewSession",
+      "ValidatorDisabled",
+      "ValidatorReenabled"
+    ],
+    "statistics": [
+      "AssetStatsUpdated",
+      "SetAssetTransferCompliance",
+      "StatTypesAdded",
+      "StatTypesRemoved",
+      "TransferConditionExemptionsAdded",
+      "TransferConditionExemptionsRemoved"
+    ],
+    "sto": [
+      "FundraiserClosed",
+      "FundraiserCreated",
+      "FundraiserFrozen",
+      "FundraiserOffchainFundingEnabled",
+      "FundraiserUnfrozen",
+      "FundraiserWindowModified",
+      "Invested"
+    ],
+    "system": [
+      "CodeUpdated",
+      "ExtrinsicFailed",
+      "ExtrinsicSuccess",
+      "KilledAccount",
+      "NewAccount",
+      "RejectedInvalidAuthorizedUpgrade",
+      "Remarked",
+      "UpgradeAuthorized"
+    ],
+    "technicalCommittee": [
+      "Approved",
+      "Executed",
+      "ExpiresAfterUpdated",
+      "FinalVotes",
+      "Proposed",
+      "Rejected",
+      "ReleaseCoordinatorUpdated",
+      "Voted",
+      "VoteRetracted",
+      "VoteThresholdUpdated"
+    ],
+    "technicalCommitteeMembership": [
+      "ActiveLimitChanged",
+      "MemberAdded",
+      "MemberRemoved",
+      "MemberRevoked",
+      "MembersReset",
+      "MembersSwapped"
+    ],
+    "transactionPayment": [
+      "TransactionFeePaid"
+    ],
+    "treasury": [
+      "TreasuryDisbursement",
+      "TreasuryDisbursementFailed",
+      "TreasuryReimbursement"
+    ],
+    "upgradeCommittee": [
+      "Approved",
+      "Executed",
+      "ExpiresAfterUpdated",
+      "FinalVotes",
+      "Proposed",
+      "Rejected",
+      "ReleaseCoordinatorUpdated",
+      "Voted",
+      "VoteRetracted",
+      "VoteThresholdUpdated"
+    ],
+    "upgradeCommitteeMembership": [
+      "ActiveLimitChanged",
+      "MemberAdded",
+      "MemberRemoved",
+      "MemberRevoked",
+      "MembersReset",
+      "MembersSwapped"
+    ],
+    "utility": [
+      "BatchCompleted",
+      "BatchCompletedWithErrors",
+      "BatchInterrupted",
+      "DispatchedAs",
+      "ItemCompleted",
+      "ItemFailed"
+    ],
+    "validators": [
+      "AutomaticPayoutFinished",
+      "CommissionCapUpdated",
+      "InvalidatedNominators",
+      "Nominated",
+      "PermissionedIdentityAdded",
+      "PermissionedIdentityRemoved",
+      "RewardPaymentSchedulingInterrupted",
+      "SlashingAllowedForChanged",
+      "ValidatorPayoutFailed"
+    ],
+    "workerModules": [
+      "ProtocolModuleCodeUploaded",
+      "ProtocolModuleConfigUploaded",
+      "ProtocolModuleContextUploaded",
+      "ProtocolRegistered"
+    ]
+  },
+  "updateReasons": [
+    "ControllerTransfer",
+    "Issued",
+    "Redeemed",
+    "Transferred"
+  ]
 }

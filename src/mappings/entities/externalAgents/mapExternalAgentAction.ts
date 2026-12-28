@@ -158,8 +158,8 @@ const actionOfIdentifiers: ActionFromParams = (_params, block, eventIdx) => {
  */
 /**
  * Where each agent-permissioned event names its asset, by parameter position, across roughly
- * twenty pallets. Nothing checks this table against the runtime: a new agent-permissioned event
- * has to be added by hand.
+ * twenty pallets. `agentActionCoverage.test.ts` fails on a runtime event that is neither here nor
+ * listed there as no agent's.
  */
 class ExternalAgentEventsManager {
   private entries: Map<ModuleIdEnum, Map<EventIdEnum, Entry[]>> = new Map();
@@ -203,6 +203,13 @@ class ExternalAgentEventsManager {
       return { assetId, eventId: action };
     }
     return undefined;
+  }
+
+  /** Every event in the table, as `module.event` */
+  public events(): string[] {
+    return [...this.entries].flatMap(([moduleId, events]) =>
+      [...events.keys()].map(eventId => `${moduleId}.${eventId}`)
+    );
   }
 
   public static production() {
@@ -451,3 +458,6 @@ class ExternalAgentEventsManager {
   }
 }
 const mgr = ExternalAgentEventsManager.production();
+
+/** Every event that can record an agent's action, as `module.event` */
+export const agentActionEvents = (): string[] => mgr.events();

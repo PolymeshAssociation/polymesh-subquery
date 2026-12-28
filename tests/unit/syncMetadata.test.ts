@@ -216,3 +216,20 @@ describe('unhandledEvents', () => {
     expect(unhandledEvents(snapshot({ events: { notAPallet: { Whatever: 1 } } }))).toEqual([]);
   });
 });
+
+describe('arityFixtureFor', () => {
+  it('names the events of the pallets whose shapes it does not capture', () => {
+    const fixture = arityFixtureFor(
+      snapshot({
+        events: {
+          asset: { AssetCreated: 8 },
+          sto: { Invested: 6, FundraiserClosed: 2 },
+          empty: {},
+        },
+      })
+    );
+
+    expect(fixture.modules).toEqual({ asset: { AssetCreated: 8 } });
+    expect(fixture.otherEvents).toEqual({ sto: ['FundraiserClosed', 'Invested'] });
+  });
+});
