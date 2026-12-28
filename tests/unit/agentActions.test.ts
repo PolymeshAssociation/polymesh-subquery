@@ -157,3 +157,90 @@ describe('an NFT freeze', () => {
     ]);
   });
 });
+
+describe('a checkpoint', () => {
+  const created = (caller: unknown) =>
+    tupleEvent({
+      section: 'checkpoint',
+      method: 'CheckpointCreated',
+      data: [caller, codec(ASSET_ID), codec(1), codec(100), codec(1_700_000_000_000)],
+    });
+
+  it('is an agent action when an agent created it', async () => {
+    expect(await actionsOf(created(codec(AGENT)))).toEqual([
+      expect.objectContaining(action('checkpoint', 'CheckpointCreated')),
+    ]);
+  });
+
+  it('is none when its schedule did', async () => {
+    expect(await actionsOf(created(NONE))).toEqual([]);
+  });
+});
+
+describe("an update of an asset's identifiers", () => {
+  const record = (method: string) => ({ event: { section: 'asset', method, data: [] } });
+  const updated = (previous: string) =>
+    tupleEvent({
+      section: 'asset',
+      method: 'IdentifiersUpdated',
+      data: [codec(AGENT), codec(ASSET_ID), codec([])],
+      idx: 1,
+      events: [record(previous), record('IdentifiersUpdated')],
+    });
+
+  it('is an agent action when an agent made it', async () => {
+    expect(await actionsOf(updated('AssetRenamed'))).toEqual([
+      expect.objectContaining(action('asset', 'IdentifiersUpdated')),
+    ]);
+  });
+
+  it('is none when it is part of creating the asset', async () => {
+    expect(await actionsOf(updated('AssetCreated'))).toEqual([]);
+  });
+});
+
+describe('calls anyone can make', () => {
+  it.each(['PreApprovedAsset', 'RemovePreApprovedAsset'])(
+    'asset.%s is no agent action',
+    async method => {
+      const event = tupleEvent({
+        section: 'asset',
+        method,
+        data: [codec(HOLDER_DID), codec(ASSET_ID)],
+      });
+
+      expect(await actionsOf(event)).toEqual([]);
+    }
+  );
+
+  it("a holder's ballot vote is no agent action", async () => {
+    const event = tupleEvent({
+      section: 'corporateBallot',
+      method: 'VoteCast',
+      data: [codec(HOLDER_DID), caId, codec([])],
+    });
+
+    expect(await actionsOf(event)).toEqual([]);
+  });
+});
+
+describe('governance and settlement', () => {
+  it.each(['AssetAffirmationExemption', 'RemoveAssetAffirmationExemption'])(
+    'asset.%s, which only governance can cause, is no agent action',
+    async method => {
+      const event = tupleEvent({ section: 'asset', method, data: [codec(ASSET_ID)] });
+
+      expect(await actionsOf(event)).toEqual([]);
+    }
+  );
+
+  it('a settlement refused for its venue is no agent action', async () => {
+    const event = tupleEvent({
+      section: 'settlement',
+      method: 'VenueUnauthorized',
+      data: [codec(HOLDER_DID), codec(ASSET_ID), codec(1)],
+    });
+
+    expect(await actionsOf(event)).toEqual([]);
+  });
+});

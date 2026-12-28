@@ -12,31 +12,35 @@ import {
   hasNftControllerTransferEvent,
   is7Dot3Chain,
 } from '../../../utils';
+import { blockEvents } from '../../../utils/blockEvents';
 import { extractArgs } from '../common';
 import { getAssetIdForStatisticsEvent } from '../assets/mapStatistics';
 import { assetOfCollection } from '../assets/mapNfts';
-
-/** Events that name no caller: their first argument is the asset */
-const NO_CALLER = new Set<EventIdEnum>([
-  EventIdEnum.AssetAffirmationExemption,
-  EventIdEnum.RemoveAssetAffirmationExemption,
-]);
 
 /**
  * Subscribes to the events related to external agents
  */
 
 export async function mapExternalAgentAction(event: SubstrateEvent): Promise<void> {
-  const { moduleId, eventId, blockId, block, params, extrinsic, blockEventId } = extractArgs(event);
+  const { moduleId, eventId, eventIdx, blockId, block, params, extrinsic, blockEventId } =
+    extractArgs(event);
 
-  const action = await mgr.getActionForEvent(moduleId, eventId, blockId, block, params, extrinsic);
+  const action = await mgr.getActionForEvent(
+    moduleId,
+    eventId,
+    eventIdx,
+    blockId,
+    block,
+    params,
+    extrinsic
+  );
   if (action?.assetId) {
     await AssetAgentAction.create({
       id: blockEventId,
       assetId: action.assetId,
       palletName: moduleId,
       eventId: action.eventId,
-      callerId: NO_CALLER.has(eventId) ? undefined : getTextValue(params[0]),
+      callerId: getTextValue(params[0]),
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
     }).save();
@@ -49,7 +53,11 @@ type AgentAction = { assetId: string; eventId: EventIdEnum };
  * The action an event records, for one that also reports what someone other than an agent did.
  * `undefined` when it was not an agent's.
  */
-type ActionFromParams = (params: Codec[], block: SubstrateBlock) => EventIdEnum | undefined;
+type ActionFromParams = (
+  params: Codec[],
+  block: SubstrateBlock,
+  eventIdx: number
+) => EventIdEnum | undefined;
 
 type EntryOptions = {
   maxBlock?: number;
@@ -128,6 +136,19 @@ const actionOfNftUpdate: ActionFromParams = (params, block) => {
 const actionOfBenefit: ActionFromParams = ([caller, holder]) =>
   getTextValue(caller) === getTextValue(holder) ? undefined : EventIdEnum.BenefitClaimed;
 
+/** A checkpoint its schedule created names no caller */
+const actionOfCheckpoint: ActionFromParams = ([caller]) =>
+  getTextValue(caller) ? EventIdEnum.CheckpointCreated : undefined;
+
+/** Creating an asset sets its identifiers too, and is recorded as `AssetCreated` */
+const actionOfIdentifiers: ActionFromParams = (_params, block, eventIdx) => {
+  const previous = blockEvents(block)[eventIdx - 1]?.event;
+
+  return previous?.section === 'asset' && previous.method === 'AssetCreated'
+    ? undefined
+    : EventIdEnum.IdentifiersUpdated;
+};
+
 /**
  * Class designed to manage the list of events produced by external agent authorized extrinsics
  * in a single source of truth.
@@ -151,6 +172,7 @@ class ExternalAgentEventsManager {
   public async getActionForEvent(
     moduleId: ModuleIdEnum,
     eventId: EventIdEnum,
+    eventIdx: number,
     blockId: string,
     block: SubstrateBlock,
     params: Codec[],
@@ -169,7 +191,7 @@ class ExternalAgentEventsManager {
       if (entry.options.minBlock && Number(blockId) < entry.options.minBlock) {
         continue;
       }
-      const action = entry.options.action ? entry.options.action(params, block) : eventId;
+      const action = entry.options.action ? entry.options.action(params, block, eventIdx) : eventId;
       if (!action) {
         return undefined;
       }
@@ -250,7 +272,6 @@ class ExternalAgentEventsManager {
           EventIdEnum.MetaChanged,
           EventIdEnum.RCVChanged,
           EventIdEnum.Removed,
-          EventIdEnum.VoteCast,
         ],
         assetIdFromCorporateAction
       )
@@ -280,11 +301,10 @@ class ExternalAgentEventsManager {
         assetIdFromCorporateAction,
         { action: actionOfBenefit }
       )
-      .add(
-        ModuleIdEnum.checkpoint,
-        [EventIdEnum.CheckpointCreated, EventIdEnum.ScheduleCreated, EventIdEnum.ScheduleRemoved],
-        1
-      )
+      .add(ModuleIdEnum.checkpoint, [EventIdEnum.ScheduleCreated, EventIdEnum.ScheduleRemoved], 1)
+      .add(ModuleIdEnum.checkpoint, [EventIdEnum.CheckpointCreated], 1, {
+        action: actionOfCheckpoint,
+      })
       .add(
         ModuleIdEnum.asset,
         [
@@ -310,29 +330,24 @@ class ExternalAgentEventsManager {
           EventIdEnum.DocumentAdded,
           EventIdEnum.DocumentRemoved,
           EventIdEnum.FundingRoundSet,
-          EventIdEnum.IdentifiersUpdated,
           EventIdEnum.AssetMediatorsAdded,
           EventIdEnum.AssetMediatorsRemoved,
           EventIdEnum.AssetTypeChanged,
           EventIdEnum.LocalMetadataKeyDeleted,
           EventIdEnum.MetadataValueDeleted,
-          EventIdEnum.PreApprovedAsset,
           EventIdEnum.RegisterAssetMetadataLocalType,
-          EventIdEnum.RemovePreApprovedAsset,
           EventIdEnum.SetAssetMetadataValue,
           EventIdEnum.SetAssetMetadataValueDetails,
         ],
         1
       )
+      .add(ModuleIdEnum.asset, [EventIdEnum.IdentifiersUpdated], 1, {
+        action: actionOfIdentifiers,
+      })
       // from 6.0, in place of `Issued` and `Redeemed`
       .add(ModuleIdEnum.asset, [EventIdEnum.AssetBalanceUpdated], 1, {
         action: actionOfBalanceUpdate,
       })
-      .add(
-        ModuleIdEnum.asset,
-        [EventIdEnum.AssetAffirmationExemption, EventIdEnum.RemoveAssetAffirmationExemption],
-        0
-      )
       .add(
         ModuleIdEnum.asset,
         [
@@ -383,12 +398,7 @@ class ExternalAgentEventsManager {
       )
       .add(
         ModuleIdEnum.settlement,
-        [
-          EventIdEnum.VenueFiltering,
-          EventIdEnum.VenuesAllowed,
-          EventIdEnum.VenuesBlocked,
-          EventIdEnum.VenueUnauthorized,
-        ],
+        [EventIdEnum.VenueFiltering, EventIdEnum.VenuesAllowed, EventIdEnum.VenuesBlocked],
         1
       )
       // Special case for the Sto pallet because most events don't contain the Asset,

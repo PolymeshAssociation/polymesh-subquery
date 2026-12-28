@@ -2410,6 +2410,10 @@ membership, which `AssetAgent` / `AssetAgentHistory` answer
 Issuing and redeeming are `Issued` / `Redeemed`, or `IssuedNFT` / `RedeemedNFT` in the `nft` pallet, at every
 runtime, as in `AssetTransaction`: from 6.0 the chain reports both as a reason of a balance update, which is the
 event `createdEvent` names
+
+A few actions need no agent, and are here because they change who controls the asset or its offering: creating
+the asset (`AssetCreated`), accepting to be an agent (`AgentAdded`) or the owner (`AssetOwnershipTransferred`), and a
+fundraiser's creator closing it or enabling off-chain funding. `caller` is then whoever created or accepted
 """
 type AssetAgentAction @entity {
   id: ID!
