@@ -4,10 +4,12 @@ import { AssetAgentAction, EventIdEnum, ModuleIdEnum } from '../../../types';
 import {
   getAssetId,
   getExemptKeyValue,
+  getFirstKeyFromJson,
   getNftId,
   getOfferingAssetId,
   getOrDefault,
   getTextValue,
+  hasNftControllerTransferEvent,
   is7Dot3Chain,
 } from '../../../utils';
 import { extractArgs } from '../common';
@@ -27,20 +29,13 @@ const NO_CALLER = new Set<EventIdEnum>([
 export async function mapExternalAgentAction(event: SubstrateEvent): Promise<void> {
   const { moduleId, eventId, blockId, block, params, extrinsic, blockEventId } = extractArgs(event);
 
-  const assetId = await mgr.getAssetIdForEvent(
-    moduleId,
-    eventId,
-    blockId,
-    block,
-    params,
-    extrinsic
-  );
-  if (assetId) {
+  const action = await mgr.getActionForEvent(moduleId, eventId, blockId, block, params, extrinsic);
+  if (action?.assetId) {
     await AssetAgentAction.create({
       id: blockEventId,
-      assetId,
+      assetId: action.assetId,
       palletName: moduleId,
-      eventId,
+      eventId: action.eventId,
       callerId: NO_CALLER.has(eventId) ? undefined : getTextValue(params[0]),
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
@@ -48,9 +43,19 @@ export async function mapExternalAgentAction(event: SubstrateEvent): Promise<voi
   }
 }
 
+type AgentAction = { assetId: string; eventId: EventIdEnum };
+
+/**
+ * The action an event records, for one that also reports what someone other than an agent did.
+ * `undefined` when it was not an agent's.
+ */
+type ActionFromParams = (params: Codec[], block: SubstrateBlock) => EventIdEnum | undefined;
+
 type EntryOptions = {
   maxBlock?: number;
   minBlock?: number;
+  /** The event itself when left out */
+  action?: ActionFromParams;
 };
 
 type StandardEntry = {
@@ -91,6 +96,38 @@ const assetIdFromCorporateAction: AssetIdFromParams = async (
   throw new Error("Event didn't have a CaID parameter");
 };
 
+/** A controller transfer is recorded from its own event, emitted alongside this one */
+const actionOfBalanceUpdate: ActionFromParams = params => {
+  switch (getFirstKeyFromJson(params[5])) {
+    case 'issued':
+      return EventIdEnum.Issued;
+    case 'redeemed':
+      return EventIdEnum.Redeemed;
+    default:
+      return undefined;
+  }
+};
+
+const actionOfNftUpdate: ActionFromParams = (params, block) => {
+  switch (getFirstKeyFromJson(params[4])) {
+    case 'issued':
+      return EventIdEnum.IssuedNFT;
+    case 'redeemed':
+      return EventIdEnum.RedeemedNFT;
+    case 'controllerTransfer':
+      return hasNftControllerTransferEvent(block) ? undefined : EventIdEnum.ControllerTransfer;
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * An agent pushes a benefit to another identity; a holder claims their own. One an agent pushed to
+ * itself reads as a claim: the event does not tell them apart.
+ */
+const actionOfBenefit: ActionFromParams = ([caller, holder]) =>
+  getTextValue(caller) === getTextValue(holder) ? undefined : EventIdEnum.BenefitClaimed;
+
 /**
  * Class designed to manage the list of events produced by external agent authorized extrinsics
  * in a single source of truth.
@@ -111,14 +148,14 @@ class ExternalAgentEventsManager {
     // Explicit private empty constructor
   }
 
-  public async getAssetIdForEvent(
+  public async getActionForEvent(
     moduleId: ModuleIdEnum,
     eventId: EventIdEnum,
     blockId: string,
     block: SubstrateBlock,
     params: Codec[],
     extrinsic?: SubstrateExtrinsic
-  ): Promise<string | undefined> {
+  ): Promise<AgentAction | undefined> {
     const entries = this.entries.get(moduleId)?.get(eventId);
 
     if (!entries) {
@@ -132,11 +169,16 @@ class ExternalAgentEventsManager {
       if (entry.options.minBlock && Number(blockId) < entry.options.minBlock) {
         continue;
       }
-      if (entry.type === 'standard') {
-        return getAssetId(params[entry.paramIndex], block);
-      } else {
-        return entry.assetIdFromParams(params, block, extrinsic);
+      const action = entry.options.action ? entry.options.action(params, block) : eventId;
+      if (!action) {
+        return undefined;
       }
+
+      const assetId =
+        entry.type === 'standard'
+          ? await getAssetId(params[entry.paramIndex], block)
+          : await entry.assetIdFromParams(params, block, extrinsic);
+      return { assetId, eventId: action };
     }
     return undefined;
   }
@@ -227,16 +269,16 @@ class ExternalAgentEventsManager {
         ],
         1
       )
-      /**
-       * `BenefitClaimed` is deliberately absent. It is emitted by `push_benefit`, which an agent
-       * calls, *and* by `claim`, which any holder calls — so recording it would attribute holders'
-       * own claims to the agents, the same over-inclusion `asset.Transfer` is excluded for.
-       * `Reclaimed` has no such ambiguity: only an agent can reclaim.
-       */
       .add(
         ModuleIdEnum.capitaldistribution,
         [EventIdEnum.Created, EventIdEnum.Removed, EventIdEnum.Reclaimed],
         assetIdFromCorporateAction
+      )
+      .add(
+        ModuleIdEnum.capitaldistribution,
+        [EventIdEnum.BenefitClaimed],
+        assetIdFromCorporateAction,
+        { action: actionOfBenefit }
       )
       .add(
         ModuleIdEnum.checkpoint,
@@ -246,6 +288,7 @@ class ExternalAgentEventsManager {
       .add(
         ModuleIdEnum.asset,
         [
+          EventIdEnum.AssetCreated,
           EventIdEnum.AssetOwnershipTransferred,
           /*
           EventIdEnum.Transfer,
@@ -281,6 +324,10 @@ class ExternalAgentEventsManager {
         ],
         1
       )
+      // from 6.0, in place of `Issued` and `Redeemed`
+      .add(ModuleIdEnum.asset, [EventIdEnum.AssetBalanceUpdated], 1, {
+        action: actionOfBalanceUpdate,
+      })
       .add(
         ModuleIdEnum.asset,
         [EventIdEnum.AssetAffirmationExemption, EventIdEnum.RemoveAssetAffirmationExemption],
@@ -297,16 +344,26 @@ class ExternalAgentEventsManager {
         2
       )
       /**
-       * The `nft` counterparts of `asset.create` / `issue` / `redeem`, under every spec version's
-       * names. `NFTPortfolioUpdated` / `NFTHoldingsUpdated` stay out for the reason `asset.Transfer`
-       * does: they fire on every transfer. `IssuedNFT` names the collection rather than the asset,
-       * so it resolves through `Asset.nftCollectionId`.
+       * `IssuedNFT` and `RedeemedNFT` are the pre-6.0 events, replaced by the holdings updates.
+       * `IssuedNFT` names the collection rather than the asset, so it resolves through
+       * `Asset.nftCollectionId`.
        */
       .add(ModuleIdEnum.nft, [EventIdEnum.NftCollectionCreated, EventIdEnum.RedeemedNFT], 1)
       .add(
         ModuleIdEnum.nft,
+        [EventIdEnum.NFTPortfolioUpdated, EventIdEnum.NFTHoldingsUpdated],
+        async (params, block) => (await getNftId(params[1], block)).assetId,
+        { action: actionOfNftUpdate }
+      )
+      .add(
+        ModuleIdEnum.nft,
         [EventIdEnum.ControllerTransfer, EventIdEnum.ControllerTransferTo],
         async (params, block) => (await getNftId(params[1], block)).assetId
+      )
+      .add(
+        ModuleIdEnum.nft,
+        [EventIdEnum.NFTsFrozenStatusUpdated],
+        async (params, block) => (await getNftId(params[2], block)).assetId
       )
       .add(
         ModuleIdEnum.nft,

@@ -342,6 +342,12 @@ export const is7xChain = (block: SubstrateBlock): boolean => is7xSpecVersion(blo
 export const is7Dot3Chain = (block: SubstrateBlock): boolean => specVersionOf(block) >= 7_003_000;
 
 /**
+ * From 8.1.3 an NFT controller transfer has an event of its own, emitted after the holdings update
+ */
+export const hasNftControllerTransferEvent = (block: SubstrateBlock): boolean =>
+  specVersionOf(block) >= 8_001_030;
+
+/**
  * Whether a spec version is 8.x or later.
  *
  * Split out from `is8xChain` because upgrade detection compares the version the chain came

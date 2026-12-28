@@ -2406,6 +2406,10 @@ Represents an administrative action on an Asset, e.g. tokens issued, compliance 
 `caller` (who invoked the action), not `identity` — deliberately asymmetric with `AssetAgent.identity`
 (who is an agent). This entity answers "what did this agent do", a different question from
 membership, which `AssetAgent` / `AssetAgentHistory` answer
+
+Issuing and redeeming are `Issued` / `Redeemed`, or `IssuedNFT` / `RedeemedNFT` in the `nft` pallet, at every
+runtime, as in `AssetTransaction`: from 6.0 the chain reports both as a reason of a balance update, which is the
+event `createdEvent` names
 """
 type AssetAgentAction @entity {
   id: ID!
