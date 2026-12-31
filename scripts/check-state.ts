@@ -35,6 +35,11 @@
  *      affirmed has a row. And every instruction the index holds as executed or rejected is closed
  *      on chain too.
  *
+ * Token freezes (8.2), for every one:
+ *  10. the `NftFreeze` rows are the entries of `nft.frozenNFT`; a token names one as its `freeze`
+ *      exactly when `nft.owner` is the holder it is for; and each holding's `frozenNftCount` equals
+ *      how many of those it has.
+ *
  * The index is read as it stood after `--block` (its historical rows), and the chain at that block,
  * so it can be run against a database still syncing. The block defaults to the last one the index
  * processed.
@@ -53,6 +58,7 @@ import { Codec } from '@polkadot/types/types';
 import { DataSource } from 'typeorm';
 import { getPostgresDataSource } from '../db/utils';
 import chainTypes from '../src/chainTypes';
+import { nftFreezeId } from '../src/utils/common';
 import { chainHolds, chainLocks } from './lib/balanceParts';
 import { chainApprovals, chainStatuses, compareApprovals, compareClosed } from './lib/approvals';
 import { assetIdOf, chainSupplies, identitiesOf } from './lib/chainAssets';
@@ -178,11 +184,14 @@ const indexedHoldings = async (db: DataSource, block: number) => {
     locked: string;
     nft_count: number;
     locked_nft_count: number;
+    frozen_nft_count: number;
     holder_kind: string;
   }[] = await db.query(
-    `SELECT id, amount, locked, nft_count, locked_nft_count, holder_kind FROM holdings
+    `SELECT id, amount, locked, nft_count, locked_nft_count, frozen_nft_count, holder_kind
+       FROM holdings
        WHERE _block_range @> $1::int8
-         AND (amount <> 0 OR nft_count <> 0 OR locked <> 0 OR locked_nft_count <> 0)`,
+         AND (amount <> 0 OR nft_count <> 0 OR locked <> 0 OR locked_nft_count <> 0
+           OR frozen_nft_count <> 0)`,
     [block]
   );
 
@@ -194,6 +203,7 @@ const indexedHoldings = async (db: DataSource, block: number) => {
         locked: big(row.locked),
         nfts: row.nft_count,
         lockedNfts: row.locked_nft_count,
+        frozenNfts: row.frozen_nft_count,
         portfolio: row.holder_kind === 'Portfolio',
       },
     ])
@@ -208,6 +218,19 @@ const indexedTokenLocks = async (db: DataSource, block: number): Promise<Map<str
     [block]
   );
   return new Map(rows.map(row => [row.holding_id, Number(row.n)]));
+};
+
+/** The ids of the token freezes set, and of those in effect: the ones their tokens name */
+const indexedFreezes = async (db: DataSource, block: number) => {
+  const idsOf = async (sql: string): Promise<Set<string>> =>
+    new Set(((await db.query(sql, [block])) as { id: string }[]).map(({ id }) => id));
+
+  return {
+    set: await idsOf(`SELECT id FROM nft_freezes WHERE _block_range @> $1::int8`),
+    inEffect: await idsOf(
+      `SELECT freeze_id AS id FROM nfts WHERE _block_range @> $1::int8 AND freeze_id IS NOT NULL`
+    ),
+  };
 };
 
 // The chain, at the block
@@ -237,15 +260,16 @@ const chainBalances = async (at: ApiDecoration<'promise'>) => {
   );
 };
 
+interface PortfolioJson {
+  did: string;
+  kind: string | { user?: number; accountId?: string };
+}
+
 /**
  * The holder part of a holding's id for a `PortfolioId`: `did/number`, or for v7.4's `AccountId`
  * kind the account, which the index holds as an account holding.
  */
-const portfolioIdOf = (raw: Codec): string => {
-  const { did, kind } = raw.toJSON() as {
-    did: string;
-    kind: string | { user?: number; accountId?: string };
-  };
+const portfolioIdFrom = ({ did, kind }: PortfolioJson): string => {
   if (typeof kind === 'object' && kind?.accountId) {
     return kind.accountId;
   }
@@ -253,6 +277,9 @@ const portfolioIdOf = (raw: Codec): string => {
 
   return `${did}/${number}`;
 };
+
+const portfolioIdOf = (raw: Codec): string =>
+  portfolioIdFrom(raw.toJSON() as unknown as PortfolioJson);
 
 type Items = Record<string, { entries?: () => Promise<[{ args: Codec[] }, Codec][]> } | undefined>;
 
@@ -297,6 +324,37 @@ const chainHoldingLocks = async (at: ApiDecoration<'promise'>, staging: boolean)
   );
 
   return { amounts, nfts };
+};
+
+/** The holder part of a holding's id for an `AssetHolder` (v8), or none for no holder */
+const holderIdOf = (raw: Codec): string | undefined => {
+  const holder = raw.toJSON() as { account?: string; portfolio?: PortfolioJson } | null;
+  return holder?.portfolio ? portfolioIdFrom(holder.portfolio) : holder?.account;
+};
+
+/** The chain's token freezes (8.2), as `indexedFreezes`, and how many are in effect by holding */
+const chainFreezes = async (at: ApiDecoration<'promise'>, staging: boolean) => {
+  const entries = (await entriesOf(at, 'nft', 'frozenNFT')).map(([{ args }]) => args);
+  const owners: Codec[] = entries.length
+    ? await (at.query.nft.owner.multi as unknown as (keys: Codec[][]) => Promise<Codec[]>)(
+        entries.map(([asset, , nftId]) => [asset, nftId])
+      )
+    : [];
+  const set = new Set<string>();
+  const inEffect = new Set<string>();
+  const byHolding = new Map<string, number>();
+
+  entries.forEach(([asset, holder, nftId], i) => {
+    const holdingId = `${assetIdOf(asset, staging)}/${holderIdOf(holder)}`;
+    const id = nftFreezeId(holdingId, nftId.toString());
+    set.add(id);
+    if (holderIdOf(owners[i]) === holderIdOf(holder)) {
+      inEffect.add(id);
+      byHolding.set(holdingId, (byHolding.get(holdingId) ?? 0) + 1);
+    }
+  });
+
+  return { set, inEffect, byHolding };
 };
 
 const chainHoldings = async (at: ApiDecoration<'promise'>, staging: boolean) => {
@@ -408,11 +466,13 @@ const checkHoldings = async (
   staging: boolean
 ) => {
   const out: Difference[] = [];
-  const [indexed, chain, tokenLocks, locks] = await Promise.all([
+  const [indexed, chain, tokenLocks, locks, ownFreezes, freezes] = await Promise.all([
     indexedHoldings(db, block),
     chainHoldings(at, staging),
     indexedTokenLocks(db, block),
     chainHoldingLocks(at, staging),
+    indexedFreezes(db, block),
+    chainFreezes(at, staging),
   ]);
 
   new Set([...indexed.keys(), ...chain.amounts.keys()]).forEach(id =>
@@ -435,6 +495,26 @@ const checkHoldings = async (
     differ(out, '6 holding lockedNftCount', id, row?.lockedNfts, locks.nfts.get(id));
     differ(out, '6 nft lockedBy', id, tokenLocks.get(id), locks.nfts.get(id));
   });
+  const has = (ids: Set<string>, id: string): number => (ids.has(id) ? 1 : 0);
+  new Set([...ownFreezes.set, ...freezes.set, ...ownFreezes.inEffect]).forEach(id => {
+    differ(out, '10 nft freeze', id, has(ownFreezes.set, id), has(freezes.set, id));
+    differ(
+      out,
+      '10 nft freeze in effect',
+      id,
+      has(ownFreezes.inEffect, id),
+      has(freezes.inEffect, id)
+    );
+  });
+  new Set([...indexed.keys(), ...freezes.byHolding.keys()]).forEach(id =>
+    differ(
+      out,
+      '10 holding frozenNftCount',
+      id,
+      indexed.get(id)?.frozenNfts,
+      freezes.byHolding.get(id)
+    )
+  );
 
   return { out, holdings: indexed.size, chain };
 };

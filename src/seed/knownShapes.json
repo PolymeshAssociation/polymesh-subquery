@@ -299,6 +299,9 @@
   "nft.collectionTicker": [
     "[[\"[u8;12]\"],\"u64\",[\"Blake2_128Concat\"]]"
   ],
+  "nft.frozenNFT": [
+    "[[\"[u8;16]\",\"{\\\"_enum\\\":{\\\"Portfolio\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioId\\\",\\\"Account\\\":\\\"AccountId32\\\"}}\",\"u64\"],\"bool\",[\"Blake2_128Concat\",\"Blake2_128Concat\",\"Blake2_128Concat\"]]"
+  ],
   "nft.metadataValue": [
     "[[\"(u64,u64)\",\"{\\\"_enum\\\":{\\\"Global\\\":\\\"u64\\\",\\\"Local\\\":\\\"u64\\\"}}\"],\"Bytes\",[\"Blake2_128Concat\",\"Blake2_128Concat\"]]"
   ],

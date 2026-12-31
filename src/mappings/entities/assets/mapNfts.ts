@@ -20,6 +20,7 @@ import { recordAnomaly } from '../../../utils/anomaly';
 import { blockEvents } from '../../../utils/blockEvents';
 import { extractArgs, getAsset } from './../common';
 import { applyNftCountDelta, createAssetTransaction, getHolding } from './mapAsset';
+import { freezesFor } from './nftFreezes';
 import { collectionKeyRows, mintedMetadata } from './nftMetadata';
 import { memoText } from '../../../utils/text';
 import { isObject } from '../../../utils/codec';
@@ -48,28 +49,36 @@ const mintNft = (
   });
 
 /**
- * Moves a token to a new location. A miss means the row predates the seed — reconciliation covers
- * it. Unsaved — the caller collects these (dropping the misses) and `bulkUpdateNfts` them in one
- * call.
+ * Moves tokens to a new location, where a freeze set for its holder takes effect; `frozen` is how
+ * many have one. A token the index lacks is a miss. Unsaved — the caller passes `moved` to
+ * `bulkUpdateNfts`, which drops the misses.
  */
-const moveNft = async (
+const moveNfts = async (
   assetId: string,
-  nftId: number,
+  ids: number[],
   holder: AssetHolderDetails | undefined,
   blockEventId: string
-): Promise<Nft | undefined> => {
-  const nft = await Nft.get(nftRowId(assetId, nftId));
-  if (!nft) {
-    return undefined;
-  }
-  Object.assign(nft, locationOf(assetId, holder));
-  nft.updatedEventId = blockEventId;
-  return nft;
+): Promise<{ moved: (Nft | undefined)[]; frozen: number }> => {
+  const location = locationOf(assetId, holder);
+  const freezes = location.holdingId
+    ? await freezesFor(location.holdingId)
+    : new Map<string, string>();
+  const moved = await Promise.all(
+    ids.map(async nftId => {
+      const id = nftRowId(assetId, nftId);
+      const nft = await Nft.get(id);
+      return (
+        nft &&
+        Object.assign(nft, location, { freezeId: freezes.get(id), updatedEventId: blockEventId })
+      );
+    })
+  );
+  return { moved, frozen: moved.filter(nft => nft?.freezeId).length };
 };
 
 /**
  * Marks a token burned. The row stays queryable; `burnedEventId: { isNull: true }` filters it out.
- * Unsaved — see `moveNft`.
+ * Unsaved — see `moveNfts`.
  */
 const burnNft = async (
   assetId: string,
@@ -113,7 +122,7 @@ const clearTokenApprovals = (
 const bulkCreateNfts = (nfts: Nft[]): Promise<void> =>
   nfts.length > 0 ? store.bulkCreate('Nft', nfts) : Promise.resolve();
 
-/** One round trip for N updated tokens instead of N individual updates; drops `moveNft`/`burnNft` misses. */
+/** One round trip for N updated tokens instead of N individual updates; drops `moveNfts`/`burnNft` misses. */
 const bulkUpdateNfts = (nfts: (Nft | undefined)[]): Promise<void> => {
   const rows = nfts.filter((nft): nft is Nft => nft !== undefined);
   return rows.length > 0 ? store.bulkUpdate('Nft', rows) : Promise.resolve();
@@ -124,13 +133,15 @@ const adjustNftCount = async (
   holder: AssetHolderDetails | undefined,
   blockEventId: string,
   delta: number,
-  promises: Promise<void>[]
+  promises: Promise<void>[],
+  frozen = 0
 ): Promise<void> => {
   if (!holder) {
     return;
   }
   const holding = await getHolding(assetId, holder, blockEventId);
   holding.nftCount += delta;
+  holding.frozenNftCount += frozen;
   holding.updatedEventId = blockEventId;
   promises.push(holding.save());
 };
@@ -148,10 +159,10 @@ export const moveNftsWithinIdentity = async (
   blockEventId: string
 ): Promise<void> => {
   const promises: Promise<void>[] = [];
-  const moved = await Promise.all(ids.map(nftId => moveNft(assetId, nftId, to, blockEventId)));
+  const { moved, frozen } = await moveNfts(assetId, ids, to, blockEventId);
 
   await adjustNftCount(assetId, from, blockEventId, -ids.length, promises);
-  await adjustNftCount(assetId, to, blockEventId, ids.length, promises);
+  await adjustNftCount(assetId, to, blockEventId, ids.length, promises, frozen);
   clearTokenApprovals(assetId, ids, from, promises);
   promises.push(bulkUpdateNfts(moved));
 
@@ -245,16 +256,14 @@ const transferNfts = async ({
   fromHolder?: AssetHolderDetails;
   toHolder?: AssetHolderDetails;
 }): Promise<void> => {
-  const movedNfts = await Promise.all(
-    ids.map(nftId => moveNft(asset.id, nftId, toHolder, blockEventId))
-  );
-  promises.push(bulkUpdateNfts(movedNfts));
+  const { moved, frozen } = await moveNfts(asset.id, ids, toHolder, blockEventId);
+  promises.push(bulkUpdateNfts(moved));
   clearTokenApprovals(asset.id, ids, fromHolder, promises);
   if (fromHolder) {
     await applyNftCountDelta(asset, fromHolder, blockEventId, -ids.length, promises);
   }
   if (toHolder) {
-    await applyNftCountDelta(asset, toHolder, blockEventId, ids.length, promises);
+    await applyNftCountDelta(asset, toHolder, blockEventId, ids.length, promises, frozen);
   }
 
   asset.totalTransfers += BigInt(1);

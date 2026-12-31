@@ -252,6 +252,10 @@ export function addIfNotIncludes<T>(arr: T[], item: T): void {
 export const nftRowId = (assetId: string, nftId: number | string): string =>
   `${assetId}/${padId(String(nftId))}`;
 
+/** The id of the freeze of a token for the holder of `holdingId`, who need not have it */
+export const nftFreezeId = (holdingId: string, nftId: number | string): string =>
+  `${holdingId}/${padId(String(nftId))}`;
+
 export function removeIfIncludes<T>(arr: T[], item: T): void {
   if (arr.includes(item)) {
     const index = arr.indexOf(item);

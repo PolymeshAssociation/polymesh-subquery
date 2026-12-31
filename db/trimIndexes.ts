@@ -28,8 +28,8 @@ import { isLockConflict } from './applySql';
 // tables only the event and extrinsic stamps (`created_event_id`, `updated_event_id` and the like)
 // are trimmed, because nothing looks a row up by the event that wrote it; the lookups to other
 // entities stay, as they are the joins an explorer runs (holders of an asset, keys of an identity).
-// `nfts (locked_by_id)` goes too: locked tokens are read through their holding, and an instruction's
-// through its legs.
+// `nfts (locked_by_id)` and `(freeze_id)` go too: locked and frozen tokens are read through their
+// holding, an instruction's through its legs, and an asset's freezes from `nft_freezes`.
 //
 // Entries match on the table and column list, not on a generated name, and only while the index is
 // still a GiST, so this is idempotent and safe on a database that never had them. Only indexes of
@@ -59,7 +59,7 @@ export const RELATIONS = `
   multi_sig_proposal_votes  created_event_id updated_event_id
   multi_sig_proposals  created_event_id extrinsic_id updated_event_id
   nft_metadata  created_event_id updated_event_id
-  nfts  burned_event_id created_event_id locked_by_id updated_event_id
+  nfts  burned_event_id created_event_id freeze_id locked_by_id updated_event_id
   polyx_entries  counterparty_identity_id created_event_id extrinsic_id
   portfolios  created_event_id updated_event_id
   staking_events  created_event_id reward_destination_account_id validator_id

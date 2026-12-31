@@ -6,10 +6,11 @@ import {
   Holding,
   Nft,
   NftApproval,
+  NftFreeze,
   NftOperatorApproval,
 } from '../../types';
 import { isObject } from '../../utils/codec';
-import { nftRowId } from '../../utils/common';
+import { nftFreezeId, nftRowId } from '../../utils/common';
 import { pageRows, pagesOf, SeedContext, Seeder } from '../seeder';
 import { ChainSnapshot, Entry, StorageRef } from '../snapshot';
 import { assetIdOf, identityHoldings } from './assetKeys';
@@ -19,7 +20,7 @@ import { SETTLEMENT_OLD_SHAPES, SETTLEMENT_READS, tokenLocks } from './settlemen
 /**
  * Holdings, tokens and what's approved over them. Each portfolio's and account's position is
  * built in one pass (`positions`): balances, frozen and locked amounts, freezes, and each
- * token's owner and what locks it.
+ * token's owner and what locks and freezes it.
  * An identity's position across them is the chain's own total (`asset.balanceOf` and
  * `nft.numberOfNFTs`), which the chain keeps apart from its portfolios' and can differ from their
  * sum.
@@ -46,6 +47,7 @@ const holderOfOwner = (owner: unknown): Holder | undefined => {
 interface Positions {
   holdings: Map<string, Holding>;
   nfts: Nft[];
+  freezes: NftFreeze[];
 }
 
 const byPortfolio = (arg: Codec): Holder => ({ portfolio: arg.toJSON() as PortfolioKey });
@@ -76,6 +78,7 @@ const holdingBook = (keys: ReadonlyMap<string, StoredKey>, ctx: SeedContext) => 
         locked: BigInt(0),
         nftCount: 0,
         lockedNftCount: 0,
+        frozenNftCount: 0,
         createdEventId: ctx.eventId,
         updatedEventId: ctx.eventId,
       });
@@ -171,25 +174,62 @@ const ownedTokens = (snap: ChainSnapshot): Promise<Owned[]> => {
   return flaggedInPortfolios(snap);
 };
 
+/** Every freeze of a token (8.2+), for a holder that need not have it, whose holding it makes */
+const freezesOf = async (
+  snap: ChainSnapshot,
+  holdingOf: HoldingOf,
+  ctx: SeedContext
+): Promise<NftFreeze[]> => {
+  const freezes: NftFreeze[] = [];
+  for await (const page of snap.pages('nft.frozenNFT')) {
+    const rows = await pageRows(page, async ({ args, value }) => {
+      const holder = holderOfOwner(args[1].toJSON());
+      if (value?.toJSON() !== true || !holder) {
+        return [];
+      }
+      const assetId = await assetIdOf(args[0]);
+      const nftId = args[2].toString();
+      const holdingId = holdingOf(assetId, holder).id;
+      return [
+        NftFreeze.create({
+          id: nftFreezeId(holdingId, nftId),
+          assetId,
+          nftId: nftRowId(assetId, nftId),
+          holdingId,
+          createdEventId: ctx.eventId,
+        }),
+      ];
+    });
+    freezes.push(...rows);
+  }
+  return freezes;
+};
+
 /** Every token, in the holding it is in, which counts it */
 const tokensOf = async (
   snap: ChainSnapshot,
   holdingOf: HoldingOf,
+  freezes: NftFreeze[],
   ctx: SeedContext
 ): Promise<Nft[]> => {
+  const freezeIds = new Set(freezes.map(({ id }) => id));
   const [owned, locks] = await Promise.all([ownedTokens(snap), tokenLocks(snap, ctx)]);
   return owned.map(({ assetId, nftId, holder }) => {
     const holding = holdingOf(assetId, holder);
     const id = nftRowId(assetId, nftId);
     const lockedById = locks.get(id);
+    const holdersFreeze = nftFreezeId(holding.id, nftId);
+    const freezeId = freezeIds.has(holdersFreeze) ? holdersFreeze : undefined;
     holding.nftCount += 1;
     holding.lockedNftCount += lockedById ? 1 : 0;
+    holding.frozenNftCount += freezeId ? 1 : 0;
     return Nft.create({
       id,
       assetId,
       nftId: BigInt(nftId),
       holdingId: holding.id,
       lockedById,
+      freezeId,
       createdEventId: ctx.eventId,
       updatedEventId: ctx.eventId,
     });
@@ -215,7 +255,9 @@ const positions = (snap: ChainSnapshot, ctx: SeedContext): Promise<Positions> =>
     await each('portfolio.frozenPortfolios', byPortfolio, h => (h.frozenSince = ctx.datetime));
     await each('asset.frozenAccounts', byAccount, h => (h.frozenSince = ctx.datetime));
 
-    return { holdings, nfts: await tokensOf(snap, holdingOf, ctx) };
+    const freezes = await freezesOf(snap, holdingOf, ctx);
+
+    return { holdings, freezes, nfts: await tokensOf(snap, holdingOf, freezes, ctx) };
   });
 
 const POSITION_READS: StorageRef[] = [
@@ -234,6 +276,7 @@ const POSITION_READS: StorageRef[] = [
   'identity.didRecords',
   'portfolio.portfolioLockedAssets',
   'asset.lockedBalance',
+  'nft.frozenNFT',
   // what locks a token: storage says only that one is locked
   ...SETTLEMENT_READS.filter(item => item !== 'identity.keyRecords'),
 ];
@@ -291,6 +334,16 @@ export const nftSeeder: Seeder<Nft> = {
   terminal: ({ burnedEventId }) => Boolean(burnedEventId),
   async *rows(snap, ctx) {
     yield* pagesOf((await positions(snap, ctx)).nfts);
+  },
+};
+
+/** A freeze of a token for a holder (8.2+), in effect or set in advance */
+export const nftFreezeSeeder: Seeder<NftFreeze> = {
+  entity: 'NftFreeze',
+  reads: POSITION_READS,
+  oldShapes: POSITION_OLD_SHAPES,
+  async *rows(snap, ctx) {
+    yield* pagesOf((await positions(snap, ctx)).freezes);
   },
 };
 

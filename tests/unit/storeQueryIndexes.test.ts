@@ -252,7 +252,7 @@ describe('GiST trim in db/trimIndexes.ts', () => {
 
   it('reads the entries it checks', () => {
     expect(trimmed.length).toBeGreaterThan(50);
-    expect(trimmed.filter(trim => trim.standIn)).toHaveLength(49);
+    expect(trimmed.filter(trim => trim.standIn)).toHaveLength(50);
     expect(trimmed.filter(trim => !declared.has(trim.table))).toEqual([]);
   });
 

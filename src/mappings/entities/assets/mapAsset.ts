@@ -191,6 +191,7 @@ export const getHolding = async (
       locked: BigInt(0),
       nftCount: 0,
       lockedNftCount: 0,
+      frozenNftCount: 0,
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
     });
@@ -273,17 +274,19 @@ const applyRollupChange = async (
 
 /**
  * The NFT counterpart of `applyHoldingDelta`: `delta` tokens into (or, negative, out of) one
- * holder's `Holding` and its identity's rollup.
+ * holder's `Holding` and its identity's rollup. `frozen` of the tokens arriving are frozen there.
  */
 export const applyNftCountDelta = async (
   asset: Asset,
   holder: AssetHolderDetails,
   blockEventId: string,
   delta: number,
-  promises: Promise<void>[]
+  promises: Promise<void>[],
+  frozen = 0
 ): Promise<void> => {
   const holding = await getHolding(asset.id, holder, blockEventId);
   holding.nftCount += delta;
+  holding.frozenNftCount += frozen;
   holding.updatedEventId = blockEventId;
   promises.push(holding.save());
 

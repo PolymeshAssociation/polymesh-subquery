@@ -161,6 +161,58 @@ describe('from 8.1', () => {
   });
 });
 
+describe('from 8.2', () => {
+  it('seeds each freeze of a token, in effect only where its holder has it', async () => {
+    const chain = fakeChain(8_002_010);
+    chain.put('identity.keyRecords', [KEY], { PrimaryKey: DID });
+    chain.put('nft.owner', [NFTS, 1], { Portfolio: user(0) });
+    chain.put('nft.owner', [NFTS, 2], { Account: KEY });
+    chain.put('nft.owner', [NFTS, 3], { Portfolio: user(0) });
+    chain.put('nft.frozenNFT', [NFTS, { Portfolio: user(0) }, 1], true);
+    chain.put('nft.frozenNFT', [NFTS, { Account: KEY }, 2], true);
+    // for a holder without the token, and of a token since redeemed
+    chain.put('nft.frozenNFT', [NFTS, { Portfolio: user(3) }, 1], true);
+    chain.put('nft.frozenNFT', [NFTS, { Portfolio: user(3) }, 9], true);
+    await seed(
+      snapshotAtParent(chain.block),
+      {
+        block: chain.block,
+        blockId: '0000001000',
+        eventId: SEED_EVENT_ID,
+        datetime: START,
+        specVersion: 8_002_010,
+      },
+      {
+        seeders: SEEDERS.filter(({ entity }) => ['Holding', 'Nft', 'NftFreeze'].includes(entity)),
+        accountRows,
+      }
+    );
+    const [nfts, holdings, freezes] = ['Nft', 'Holding', 'NftFreeze'].map(entity =>
+      byId(chain.rows(entity))
+    );
+
+    expect(Object.keys(freezes).sort()).toEqual(
+      [
+        `${NFTS}/${DID}/0/0000000001`,
+        `${NFTS}/${KEY}/0000000002`,
+        `${NFTS}/${DID}/3/0000000001`,
+        `${NFTS}/${DID}/3/0000000009`,
+      ].sort()
+    );
+    expect(freezes[`${NFTS}/${DID}/3/0000000009`]).toMatchObject({
+      assetId: NFTS,
+      nftId: `${NFTS}/0000000009`,
+      holdingId: `${NFTS}/${DID}/3`,
+    });
+    expect(nfts[`${NFTS}/0000000001`].freezeId).toBe(`${NFTS}/${DID}/0/0000000001`);
+    expect(nfts[`${NFTS}/0000000002`].freezeId).toBe(`${NFTS}/${KEY}/0000000002`);
+    expect(nfts[`${NFTS}/0000000003`].freezeId).toBeFalsy();
+    expect(holdings[`${NFTS}/${DID}/0`]).toMatchObject({ nftCount: 2, frozenNftCount: 1 });
+    expect(holdings[`${NFTS}/${KEY}`]).toMatchObject({ nftCount: 1, frozenNftCount: 1 });
+    expect(holdings[`${NFTS}/${DID}/3`]).toMatchObject({ nftCount: 0, frozenNftCount: 0 });
+  });
+});
+
 describe('on 7.4', () => {
   // 7.4 copied every `nft.nftOwner` entry into `nft.owner` and kept writing both; testnet
   // 24,000,000 had 219 holdings whose tokens are in both

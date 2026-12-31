@@ -4,13 +4,19 @@
  * `Holding.nftCount` and each identity's `AssetHolder.nftCount` follow it.
  */
 
-import { handleNftHoldingsUpdates } from '../../src/mappings/entities/assets/mapNfts';
+import {
+  handleNftHoldingsUpdates,
+  moveNftsWithinIdentity,
+} from '../../src/mappings/entities/assets/mapNfts';
+import { handleNftsFrozenStatusUpdated } from '../../src/mappings/entities/assets/nftFreezes';
+import { portfolioHolder } from '../../src/utils';
 import {
   codec,
   MockDb,
   meshPortfolioHolderCodec,
   mockBulkWrites,
   mockStore,
+  namedEvent,
   tupleEvent,
 } from './helpers';
 
@@ -309,6 +315,127 @@ describe('handleNftHoldingsUpdates — per-token Nft rows', () => {
     expect(db['AssetHolder'][`${ASSET}/${DID_A}`].nftCount).toBe(2);
     expect(db['Holding'][`${ASSET}/${DID_A}/0`].nftCount).toBe(1);
     expect(db['Holding'][`${ASSET}/${DID_A}/1`].nftCount).toBe(1);
+  });
+
+  describe('a freeze set for the holder a token goes to', () => {
+    const freeze = (holdingId: string, id: number) => {
+      const row = `${holdingId}/${String(id).padStart(10, '0')}`;
+      db['NftFreeze'] ??= {};
+      db['NftFreeze'][row] = {
+        id: row,
+        nftId: `${ASSET}/${String(id).padStart(10, '0')}`,
+        holdingId,
+      };
+      return row;
+    };
+    const token = (id: number) => db['Nft'][`${ASSET}/${String(id).padStart(10, '0')}`];
+    const A = `${ASSET}/${DID_A}/0`;
+    const send = (
+      ids: number[],
+      toDid: string,
+      toNumber = 0,
+      reason: 'transferred' | 'controllerTransfer' = 'transferred'
+    ) =>
+      handleNftHoldingsUpdates(
+        nftEvent(reason, {
+          holderDid: DID_A,
+          from: meshPortfolioHolderCodec(DID_A, 0),
+          to: meshPortfolioHolderCodec(toDid, toNumber),
+          ids,
+          idx: 2,
+        })
+      );
+
+    beforeEach(() =>
+      handleNftHoldingsUpdates(
+        nftEvent('issued', {
+          holderDid: DID_A,
+          to: meshPortfolioHolderCodec(DID_A, 0),
+          ids: [1, 2, 3],
+        })
+      )
+    );
+
+    it.each(['transferred', 'controllerTransfer'] as const)(
+      'takes effect when the token is %s to it',
+      async reason => {
+        const B = `${ASSET}/${DID_B}/0`;
+        const frozen = freeze(B, 2);
+        // another token's freeze, which stays only a row
+        freeze(B, 9);
+
+        await send([1, 2], DID_B, 0, reason);
+
+        expect(token(1).freezeId).toBeUndefined();
+        expect(token(2)).toMatchObject({ holdingId: B, freezeId: frozen });
+        expect(db['Holding'][B]).toMatchObject({ nftCount: 2, frozenNftCount: 1 });
+        expect(db['Holding'][A]).toMatchObject({ nftCount: 1, frozenNftCount: 0 });
+      }
+    );
+
+    it("takes effect on a move between an identity's portfolios", async () => {
+      const C = `${ASSET}/${DID_A}/1`;
+      const frozen = freeze(C, 3);
+
+      await moveNftsWithinIdentity(
+        ASSET,
+        [1, 3],
+        portfolioHolder(DID_A, 0),
+        portfolioHolder(DID_A, 1),
+        '0000000500/0000000002'
+      );
+
+      expect(token(1).freezeId).toBeUndefined();
+      expect(token(3)).toMatchObject({ holdingId: C, freezeId: frozen });
+      expect(db['Holding'][C]).toMatchObject({ nftCount: 2, frozenNftCount: 1 });
+      expect(db['Holding'][A]).toMatchObject({ nftCount: 1, frozenNftCount: 0 });
+    });
+
+    it('is not counted for a token the index lacks, which unfreezing could not take back', async () => {
+      const B = `${ASSET}/${DID_B}/0`;
+      freeze(B, 8);
+
+      await send([8], DID_B);
+
+      expect(db['Holding'][B]).toMatchObject({ nftCount: 1, frozenNftCount: 0 });
+    });
+
+    it('is not looked for when tokens are issued', async () => {
+      const queried = (store.getByFields as jest.Mock).mock.calls.map(([entity]) => entity);
+
+      expect(queried).not.toContain('NftFreeze');
+      expect(db['Holding'][A].frozenNftCount).toBe(0);
+    });
+
+    it('replaces the one a controller transfer lifts from the holder before', async () => {
+      const B = `${ASSET}/${DID_B}/0`;
+      mockBulkWrites(db, ['Nft', 'NftFreeze']);
+      const freezeEvent = (frozen: boolean, did: string, idx: number) =>
+        handleNftsFrozenStatusUpdated(
+          namedEvent({
+            section: 'nft',
+            method: 'NFTsFrozenStatusUpdated',
+            fields: {
+              caller_did: DID_A,
+              holder: meshPortfolioHolderCodec(did, 0).toJSON(),
+              nfts: { assetId: ASSET, ids: [1] },
+              frozen,
+            },
+            specVersion: 8_002_010,
+            idx,
+          })
+        );
+      await freezeEvent(true, DID_A, 0);
+      await freezeEvent(true, DID_B, 1);
+
+      await freezeEvent(false, DID_A, 2);
+      await send([1], DID_B, 0, 'controllerTransfer');
+
+      expect(db['Holding'][A].frozenNftCount).toBe(0);
+      expect(db['Holding'][B].frozenNftCount).toBe(1);
+      expect(token(1).freezeId).toBe(`${B}/0000000001`);
+      expect(Object.keys(db['NftFreeze'])).toEqual([`${B}/0000000001`]);
+    });
   });
 
   it('counts a token that leaves a holder and comes back within one block once', async () => {

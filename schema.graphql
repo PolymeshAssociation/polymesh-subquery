@@ -3404,6 +3404,8 @@ type Nft @entity {
   holding: Holding
   "The instruction the token is locked for, its holder having affirmed it. Null when the token is not locked: nothing else locks one"
   lockedBy: Instruction
+  "The freeze in effect on the token: its current holder's. Null when it is not frozen there. The whole asset or holder can be frozen as well (`Asset.isFrozen`, `Holding.frozenSince`)"
+  freeze: NftFreeze
   "The values the token was minted with, such as its image and traits: one for each of its collection's keys"
   metadata: [NftMetadata!] @derivedFrom(field: "nft")
   "Approvals to move this token"
@@ -3412,6 +3414,23 @@ type Nft @entity {
   "null = still in circulation. Filter `burnedEventId: { isNull: true }` — Boolean cannot be indexed"
   burnedEvent: Event
   updatedEvent: Event!
+}
+
+"""
+A freeze an asset's agent set on one token for one holder: while it has the token, only a controller
+transfer can take it. It can be set before the holder has the token, and applies if the token arrives,
+so it is in effect only when it is its token's `freeze`. A row exists exactly while the chain has the
+freeze set.
+"""
+type NftFreeze @entity {
+  id: ID! # assetId/did/number/padId(nftId)  or  assetId/address/padId(nftId)
+  asset: Asset! @index
+  "Null only when the token is outside the index, as one redeemed before its start block is"
+  nft: Nft
+  "The holder it applies to, whether or not it has the token"
+  holding: Holding!
+  "When it was frozen; freezing it again changes nothing"
+  createdEvent: Event!
 }
 
 """
@@ -3486,6 +3505,8 @@ type Holding @entity {
   nftCount: Int!
   "How many of the tokens held are locked by an instruction (`Nft.lockedBy`)"
   lockedNftCount: Int!
+  "How many of the tokens held are frozen one by one (`Nft.freeze`). A token can be both frozen and locked, so do not subtract both counts from `nftCount`: count the `nfts` with neither"
+  frozenNftCount: Int!
   "The non-fungible tokens held, excluding any not yet seen by the index"
   nfts: [Nft!] @derivedFrom(field: "holding")
   createdEvent: Event!

@@ -235,9 +235,7 @@ const filters: Record<string, Record<string, string[]>> = {
     NFTApprovalSpent: ['handleNftApprovalSpent'],
     NFTPortfolioUpdated: ['handleNftHoldingsUpdates'],
     NFTHoldingsUpdated: ['handleNftHoldingsUpdates'],
-    // A per-holder freeze of single NFTs (8.2). The index doesn't model it, so it stays queryable as
-    // the raw `Event`.
-    NFTsFrozenStatusUpdated: [],
+    NFTsFrozenStatusUpdated: ['handleNftsFrozenStatusUpdated'],
     NftCollectionCreated: ['handleNftCollectionCreated'],
     RedeemedNFT: ['handleLegacyNftRedeemed'],
   },

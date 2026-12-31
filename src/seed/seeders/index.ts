@@ -24,6 +24,7 @@ import {
   assetHolderSeeder,
   holdingSeeder,
   nftApprovalSeeder,
+  nftFreezeSeeder,
   nftOperatorApprovalSeeder,
   nftSeeder,
 } from './holdings';
@@ -109,6 +110,7 @@ export const SEEDERS: Seeder[] = [
   nftMetadataSeeder,
   assetAllowanceSeeder,
   nftApprovalSeeder,
+  nftFreezeSeeder,
   nftOperatorApprovalSeeder,
   venueSeeder,
   instructionSeeder,
