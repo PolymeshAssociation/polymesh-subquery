@@ -3400,6 +3400,8 @@ type Nft @entity {
   nftId: BigInt!
   "The holding the token is in, which names its portfolio or account and identity. Null once burned; the redemption's `AssetTransaction` keeps where it was burned from"
   holding: Holding
+  "The instruction the token is locked for, its holder having affirmed it. Null when the token is not locked: nothing else locks one"
+  lockedBy: Instruction
   "The values the token was minted with, such as its image and traits: one for each of its collection's keys"
   metadata: [NftMetadata!] @derivedFrom(field: "nft")
   "Approvals to move this token"
@@ -3472,12 +3474,16 @@ type Holding @entity {
   assetHolder: AssetHolder
   "fungible balance held"
   amount: BigInt!
-  "The part of `amount` the asset's agents have frozen, as the chain last set it. What the holder can move is `amount - frozen`, less any lock, so reading `amount` alone shows a balance the chain may refuse to send. The chain reports the resulting absolute value whichever call changed it, so this is replaced, never accumulated. Not summed into the identity rollup: the chain freezes a holder, never an identity"
+  "The part of `amount` the asset's agents have frozen, as the chain last set it. What the holder can move is `amount - frozen - locked`, floored at 0, or nothing while `frozenSince` is set or the asset is frozen, so reading `amount` alone shows a balance the chain may refuse to send. Work that out per holding before summing by identity. The chain reports the resulting absolute value whichever call changed it, so this is replaced, never accumulated. Not summed into the identity rollup: the chain freezes a holder, never an identity"
   frozen: BigInt!
   "When the asset's agents froze this whole holder against transfers of the asset; null while it is not frozen. A timestamp rather than a Boolean so it can be filtered on (`frozenSince: { isNull: false }`), and unindexed because this table is already at its index limit"
   frozenSince: Date
+  "The part of `amount` the chain has locked: committed to instructions the holder has affirmed, to live or frozen offerings, and to what distributions have left to pay. No event reports it, so it is kept from the events that change it. For what makes it up, query the open `legs` the holder sends and has affirmed, the `stos` its portfolio offers and the `distributions` it pays"
+  locked: BigInt!
   "count of non-fungible tokens held; the tokens are `nfts`"
   nftCount: Int!
+  "How many of the tokens held are locked by an instruction (`Nft.lockedBy`)"
+  lockedNftCount: Int!
   "The non-fungible tokens held, excluding any not yet seen by the index"
   nfts: [Nft!] @derivedFrom(field: "holding")
   createdEvent: Event!

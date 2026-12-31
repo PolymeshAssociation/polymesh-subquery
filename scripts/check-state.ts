@@ -12,7 +12,10 @@
  *   4. each portfolio's fungible `Holding.amount` equals `portfolio.portfolioAssetBalances`, and
  *      from v8 each account's equals `asset.assetBalance`;
  *   5. each portfolio's `Holding.nftCount` equals its count in `portfolio.portfolioNFT`, and each
- *      account's (v8, and v7.4's `AccountId` portfolios) its entries in `nft.nftHolder`.
+ *      account's (v8, and v7.4's `AccountId` portfolios) its entries in `nft.nftHolder`;
+ *   6. each holding's `locked` equals `portfolio.portfolioLockedAssets` or `asset.lockedBalance`,
+ *      its `lockedNftCount` the locked tokens in `portfolio.portfolioLockedNFT` or `nft.nftHolder`,
+ *      and as many of its tokens name the instruction they are `lockedBy`.
  *
  * Locks and holds, for every account:
  *   7. each lock in `AccountBalance.locks` equals `balances.locks` by id, each hold in `holds`
@@ -169,19 +172,42 @@ const entrySums = async (db: DataSource, block: number) => {
 };
 
 const indexedHoldings = async (db: DataSource, block: number) => {
-  const rows: { id: string; amount: string; nft_count: number; holder_kind: string }[] =
-    await db.query(
-      `SELECT id, amount, nft_count, holder_kind FROM holdings
-         WHERE _block_range @> $1::int8 AND (amount <> 0 OR nft_count <> 0)`,
-      [block]
-    );
+  const rows: {
+    id: string;
+    amount: string;
+    locked: string;
+    nft_count: number;
+    locked_nft_count: number;
+    holder_kind: string;
+  }[] = await db.query(
+    `SELECT id, amount, locked, nft_count, locked_nft_count, holder_kind FROM holdings
+       WHERE _block_range @> $1::int8
+         AND (amount <> 0 OR nft_count <> 0 OR locked <> 0 OR locked_nft_count <> 0)`,
+    [block]
+  );
 
   return new Map(
     rows.map(row => [
       row.id,
-      { amount: big(row.amount), nfts: row.nft_count, portfolio: row.holder_kind === 'Portfolio' },
+      {
+        amount: big(row.amount),
+        locked: big(row.locked),
+        nfts: row.nft_count,
+        lockedNfts: row.locked_nft_count,
+        portfolio: row.holder_kind === 'Portfolio',
+      },
     ])
   );
+};
+
+/** How many of each holding's tokens name the instruction they are locked by */
+const indexedTokenLocks = async (db: DataSource, block: number): Promise<Map<string, number>> => {
+  const rows: { holding_id: string; n: string }[] = await db.query(
+    `SELECT holding_id, COUNT(*) AS n FROM nfts
+       WHERE _block_range @> $1::int8 AND locked_by_id IS NOT NULL GROUP BY holding_id`,
+    [block]
+  );
+  return new Map(rows.map(row => [row.holding_id, Number(row.n)]));
 };
 
 // The chain, at the block
@@ -226,6 +252,51 @@ const portfolioIdOf = (raw: Codec): string => {
   const number = typeof kind === 'object' && kind?.user !== undefined ? kind.user : 0;
 
   return `${did}/${number}`;
+};
+
+type Items = Record<string, { entries?: () => Promise<[{ args: Codec[] }, Codec][]> } | undefined>;
+
+/** A storage map's entries; none where the runtime doesn't have it */
+const entriesOf = async (
+  at: ApiDecoration<'promise'>,
+  pallet: string,
+  item: string
+): Promise<[{ args: Codec[] }, Codec][]> =>
+  (await (at.query as unknown as Record<string, Items | undefined>)[pallet]?.[item]?.entries?.()) ??
+  [];
+
+const accountOf = (raw: Codec): string => raw.toString();
+
+/** What the chain has locked of each holding: units, and tokens by count */
+const chainHoldingLocks = async (at: ApiDecoration<'promise'>, staging: boolean) => {
+  const amounts = new Map<string, bigint>();
+  const nfts = new Map<string, number>();
+  const [portfolioUnits, accountUnits, portfolioTokens, accountTokens] = await Promise.all([
+    entriesOf(at, 'portfolio', 'portfolioLockedAssets'),
+    entriesOf(at, 'asset', 'lockedBalance'),
+    entriesOf(at, 'portfolio', 'portfolioLockedNFT'),
+    entriesOf(at, 'nft', 'nftHolder'),
+  ]);
+  const addUnits = (entries: [{ args: Codec[] }, Codec][], holderOf: (raw: Codec) => string) =>
+    entries.forEach(([{ args }, value]) =>
+      amounts.set(`${assetIdOf(args[1], staging)}/${holderOf(args[0])}`, big(value))
+    );
+  // keyed `(holder, (asset, nftId))` or `(holder, asset, nftId)`, as the runtime has it
+  const addTokens = (entries: [{ args: Codec[] }, Codec][], holderOf: (raw: Codec) => string) =>
+    entries.forEach(([{ args }]) => {
+      const asset = args.length === 3 ? args[1] : (args[1] as unknown as Codec[])[0];
+      const id = `${assetIdOf(asset, staging)}/${holderOf(args[0])}`;
+      nfts.set(id, (nfts.get(id) ?? 0) + 1);
+    });
+  addUnits(portfolioUnits, portfolioIdOf);
+  addUnits(accountUnits, accountOf);
+  addTokens(portfolioTokens, portfolioIdOf);
+  addTokens(
+    accountTokens.filter(([, status]) => status.toString() === 'OwnerLocked'),
+    accountOf
+  );
+
+  return { amounts, nfts };
 };
 
 const chainHoldings = async (at: ApiDecoration<'promise'>, staging: boolean) => {
@@ -337,9 +408,11 @@ const checkHoldings = async (
   staging: boolean
 ) => {
   const out: Difference[] = [];
-  const [indexed, chain] = await Promise.all([
+  const [indexed, chain, tokenLocks, locks] = await Promise.all([
     indexedHoldings(db, block),
     chainHoldings(at, staging),
+    indexedTokenLocks(db, block),
+    chainHoldingLocks(at, staging),
   ]);
 
   new Set([...indexed.keys(), ...chain.amounts.keys()]).forEach(id =>
@@ -351,6 +424,17 @@ const checkHoldings = async (
   ]).forEach(id =>
     differ(out, '5 holding nftCount', id, indexed.get(id)?.nfts, chain.nfts.get(id))
   );
+  new Set([
+    ...indexed.keys(),
+    ...locks.amounts.keys(),
+    ...locks.nfts.keys(),
+    ...tokenLocks.keys(),
+  ]).forEach(id => {
+    const row = indexed.get(id);
+    differ(out, '6 holding locked', id, row?.locked, locks.amounts.get(id));
+    differ(out, '6 holding lockedNftCount', id, row?.lockedNfts, locks.nfts.get(id));
+    differ(out, '6 nft lockedBy', id, tokenLocks.get(id), locks.nfts.get(id));
+  });
 
   return { out, holdings: indexed.size, chain };
 };

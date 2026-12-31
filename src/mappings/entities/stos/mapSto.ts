@@ -14,6 +14,7 @@ import {
   getTextValue,
   is7Dot3Chain,
 } from '../../../utils';
+import { AssetLock, LockEvent, lockAssets, releaseAssets } from '../assets/assetLocks';
 import { extractArgs } from '../common';
 import { capitalizeFirstLetter, getFirstValueFromJson } from './../../../utils/common';
 import { requiredText } from '../../../utils/text';
@@ -32,8 +33,15 @@ const getOfferingAsset = (
   return getAssetId(extrinsic.extrinsic.args[0], block);
 };
 
+/** An offering's lock on its portfolio: `amount` of what it has left to sell, or all of it */
+const offeringLock = (
+  sto: Pick<Sto, 'offeringAssetId' | 'offeringPortfolioId' | 'tiers'>,
+  amount = sto.tiers.reduce((sum, { remaining }) => sum + BigInt(remaining), BigInt(0))
+): AssetLock => ({ assetId: sto.offeringAssetId, holderId: sto.offeringPortfolioId, amount });
+
 export const handleFundraiserCreated = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block, blockEventId } = args;
   let rawStoId: Codec;
   let rawStoName: Codec;
   let rawFundraiserDetails: Codec;
@@ -61,6 +69,7 @@ export const handleFundraiserCreated = async (event: SubstrateEvent): Promise<vo
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
   }).save();
+  await lockAssets([offeringLock(fundraiserDetails)], args);
 };
 
 export const handleStoFrozen = async (event: SubstrateEvent): Promise<void> => {
@@ -95,7 +104,8 @@ export const handleFundraiserOffchainFundingEnabled = async (
 };
 
 const handleFundraiserStatus = async (event: SubstrateEvent, status: StoStatus): Promise<void> => {
-  const { params, extrinsic, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, extrinsic, block, blockEventId } = args;
   let rawStoId: Codec;
 
   if (is7Dot3Chain(block)) {
@@ -113,6 +123,9 @@ const handleFundraiserStatus = async (event: SubstrateEvent, status: StoStatus):
     throw new Error(`Sto with id ${offeringAssetId}/${stoId} was not found`);
   }
 
+  if (status === StoStatus.Closed) {
+    await releaseAssets([offeringLock(sto)], args);
+  }
   sto.status = status;
   if (status === StoStatus.Closed) {
     // if sto is closed before the configured end time, status should be set as `ClosedEarly`
@@ -151,7 +164,8 @@ export const handleFundraiserWindowModified = async (event: SubstrateEvent): Pro
 };
 
 export const handleInvested = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block, blockEventId } = args;
 
   let rawInvestor: Codec;
   let rawStoId: Codec;
@@ -218,11 +232,7 @@ export const handleInvested = async (event: SubstrateEvent): Promise<void> => {
 
   const offeringTokenAmount = getBigIntValue(rawOfferingTokenAmount);
   await Promise.all([
-    sellFromTiers(
-      `${offeringAssetId}/${getNumberValue(rawStoId)}`,
-      offeringTokenAmount,
-      blockEventId
-    ),
+    sellFromTiers(`${offeringAssetId}/${getNumberValue(rawStoId)}`, offeringTokenAmount, args),
     Investment.create({
       id: blockEventId,
       investorId: getTextValue(rawInvestor),
@@ -242,11 +252,7 @@ export const handleInvested = async (event: SubstrateEvent): Promise<void> => {
 };
 
 /** An offering sells from its tiers in order, which `Invested` doesn't itemise */
-const sellFromTiers = async (
-  stoId: string,
-  amount: bigint,
-  blockEventId: string
-): Promise<void> => {
+const sellFromTiers = async (stoId: string, amount: bigint, at: LockEvent): Promise<void> => {
   const sto = await Sto.get(stoId);
   if (!sto) {
     return;
@@ -257,6 +263,6 @@ const sellFromTiers = async (
     left -= sold;
     return { ...tier, remaining: (BigInt(tier.remaining) - sold).toString() };
   });
-  sto.updatedEventId = blockEventId;
-  await sto.save();
+  sto.updatedEventId = at.blockEventId;
+  await Promise.all([sto.save(), releaseAssets([offeringLock(sto, amount)], at)]);
 };

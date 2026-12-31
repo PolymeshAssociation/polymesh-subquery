@@ -202,7 +202,7 @@ const processOnChainLeg = async (
     amount = extractBigInt(legValue, 'amount');
   } else {
     ({ assetId, ticker } = await assetOf(legValue.nfts.ticker ?? legValue.nfts.assetId));
-    nftIds = legValue.nfts.ids;
+    nftIds = legValue.nfts.ids.map(BigInt);
   }
   return {
     ...legSides(fromData, toData),

@@ -1,8 +1,10 @@
 import '@subql/types-core/dist/global';
 import '@subql/types/dist/global';
 import {
+  handleFundraiserCreated,
   handleFundraiserOffchainFundingEnabled,
   handleInvested,
+  handleStoClosed,
 } from '../../src/mappings/entities/stos/mapSto';
 import { StoStatus } from '../../src/types';
 import { codec, MockDb, mockStore, namedEvent, tupleEvent } from './helpers';
@@ -140,5 +142,64 @@ describe('handleInvested', () => {
     await handleInvested(invested({ offChain: '0x5449434b4552' }));
 
     expect(db.Sto[`${OFFERING}/4`].tiers).toEqual([tier('0'), tier('0'), tier('20')]);
+  });
+});
+
+describe("an offering's lock", () => {
+  const PORTFOLIO = `${DID}/1`;
+  const HOLDING = `${OFFERING}/${PORTFOLIO}`;
+  let db: MockDb;
+
+  const event = (method: string, data: unknown[]) =>
+    tupleEvent({ section: 'sto', method, specVersion: 7_003_000, data });
+  const create = () =>
+    handleFundraiserCreated(
+      event('FundraiserCreated', [
+        codec(DID),
+        codec(OFFERING),
+        codec(RAISING),
+        codec(4),
+        codec('Series A'),
+        codec({
+          creator: DID,
+          offeringPortfolio: { did: DID, kind: { user: 1 } },
+          offeringAsset: OFFERING,
+          raisingPortfolio: { did: DID, kind: { default: null } },
+          raisingAsset: RAISING,
+          tiers: [
+            { total: 60, price: 1, remaining: 60 },
+            { total: 90, price: 2, remaining: 90 },
+          ],
+          venueId: 1,
+          start: 0,
+          end: null,
+          status: 'Live',
+          minimumInvestment: 0,
+        }),
+      ])
+    );
+  const close = () =>
+    handleStoClosed(event('FundraiserClosed', [codec(DID), codec(OFFERING), codec(4)]));
+
+  beforeEach(() => {
+    db = mockStore({
+      Asset: {
+        [OFFERING]: { id: OFFERING, ticker: 'OFFER' },
+        [RAISING]: { id: RAISING, ticker: 'RAISE' },
+      },
+      Holding: { [HOLDING]: { id: HOLDING, locked: BigInt(5), lockedNftCount: 0 } },
+    });
+  });
+
+  it('is what its tiers have left: all of it, less what is bought, then nothing', async () => {
+    await create();
+    expect(db.Holding[HOLDING].locked).toBe(BigInt(155));
+
+    await handleInvested(invested({ onChain: RAISING }));
+    expect(db.Holding[HOLDING].locked).toBe(BigInt(55));
+
+    await close();
+    expect(db.Holding[HOLDING].locked).toBe(BigInt(5));
+    expect(db.IndexerAnomaly).toBeUndefined();
   });
 });

@@ -14,10 +14,12 @@ import { pageRows, pagesOf, SeedContext, Seeder } from '../seeder';
 import { ChainSnapshot, Entry, StorageRef } from '../snapshot';
 import { assetIdOf, identityHoldings } from './assetKeys';
 import { StoredKey, storedKeys } from './keys';
+import { SETTLEMENT_OLD_SHAPES, SETTLEMENT_READS, tokenLocks } from './settlement';
 
 /**
  * Holdings, tokens and what's approved over them. Each portfolio's and account's position is
- * built in one pass (`positions`): balances and frozen amounts, freezes, and each token's owner.
+ * built in one pass (`positions`): balances, frozen and locked amounts, freezes, and each
+ * token's owner and what locks it.
  * An identity's position across them is the chain's own total (`asset.balanceOf` and
  * `nft.numberOfNFTs`), which the chain keeps apart from its portfolios' and can differ from their
  * sum.
@@ -71,7 +73,9 @@ const holdingBook = (keys: ReadonlyMap<string, StoredKey>, ctx: SeedContext) => 
         assetHolderId: identityId ? `${assetId}/${identityId}` : undefined,
         amount: BigInt(0),
         frozen: BigInt(0),
+        locked: BigInt(0),
         nftCount: 0,
+        lockedNftCount: 0,
         createdEventId: ctx.eventId,
         updatedEventId: ctx.eventId,
       });
@@ -173,15 +177,19 @@ const tokensOf = async (
   holdingOf: HoldingOf,
   ctx: SeedContext
 ): Promise<Nft[]> => {
-  const owned = await ownedTokens(snap);
+  const [owned, locks] = await Promise.all([ownedTokens(snap), tokenLocks(snap, ctx)]);
   return owned.map(({ assetId, nftId, holder }) => {
     const holding = holdingOf(assetId, holder);
+    const id = nftRowId(assetId, nftId);
+    const lockedById = locks.get(id);
     holding.nftCount += 1;
+    holding.lockedNftCount += lockedById ? 1 : 0;
     return Nft.create({
-      id: nftRowId(assetId, nftId),
+      id,
       assetId,
       nftId: BigInt(nftId),
       holdingId: holding.id,
+      lockedById,
       createdEventId: ctx.eventId,
       updatedEventId: ctx.eventId,
     });
@@ -201,6 +209,8 @@ const positions = (snap: ChainSnapshot, ctx: SeedContext): Promise<Positions> =>
     await each('asset.assetBalance', byAccount, (h, v) => (h.amount = amount(v)));
     await each('portfolio.portfolioFrozenAssets', byPortfolio, (h, v) => (h.frozen = amount(v)));
     await each('asset.frozenBalance', byAccount, (h, v) => (h.frozen = amount(v)));
+    await each('portfolio.portfolioLockedAssets', byPortfolio, (h, v) => (h.locked = amount(v)));
+    await each('asset.lockedBalance', byAccount, (h, v) => (h.locked = amount(v)));
     // the chain keeps that a holder is frozen, not since when: the start block stands in for it
     await each('portfolio.frozenPortfolios', byPortfolio, h => (h.frozenSince = ctx.datetime));
     await each('asset.frozenAccounts', byAccount, h => (h.frozenSince = ctx.datetime));
@@ -222,18 +232,25 @@ const POSITION_READS: StorageRef[] = [
   'identity.keyToIdentityIds',
   'multiSig.keyToMultiSig',
   'identity.didRecords',
+  'portfolio.portfolioLockedAssets',
+  'asset.lockedBalance',
+  // what locks a token: storage says only that one is locked
+  ...SETTLEMENT_READS.filter(item => item !== 'identity.keyRecords'),
 ];
+
+const POSITION_OLD_SHAPES: Seeder['oldShapes'] = {
+  'identity.keyToIdentityIds': [3000],
+  'identity.didRecords': [3000],
+  'multiSig.keyToMultiSig': [3000],
+  ...SETTLEMENT_OLD_SHAPES,
+};
 
 export const holdingSeeder: Seeder<Holding> = {
   entity: 'Holding',
   // an emptied holding stays indexed; the chain drops it
   terminal: ({ amount, nftCount }) => BigInt(amount) === BigInt(0) && !nftCount,
   reads: POSITION_READS,
-  oldShapes: {
-    'identity.keyToIdentityIds': [3000],
-    'identity.didRecords': [3000],
-    'multiSig.keyToMultiSig': [3000],
-  },
+  oldShapes: POSITION_OLD_SHAPES,
   accounts: ['accountId'],
   relative: ['frozenSince'],
   async *rows(snap, ctx) {
@@ -270,11 +287,7 @@ export const assetHolderSeeder: Seeder<AssetHolder> = {
 export const nftSeeder: Seeder<Nft> = {
   entity: 'Nft',
   reads: POSITION_READS,
-  oldShapes: {
-    'identity.keyToIdentityIds': [3000],
-    'identity.didRecords': [3000],
-    'multiSig.keyToMultiSig': [3000],
-  },
+  oldShapes: POSITION_OLD_SHAPES,
   terminal: ({ burnedEventId }) => Boolean(burnedEventId),
   async *rows(snap, ctx) {
     yield* pagesOf((await positions(snap, ctx)).nfts);

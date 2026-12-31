@@ -28,6 +28,7 @@ import {
   setHolderAffirmation,
   setMediatorAffirmation,
 } from './holderAffirmations';
+import { applyApprovalChange, releaseInstruction } from './instructionLocks';
 import { applySilentPreApprovals, preApprovesSilently } from './silentPreApprovals';
 import { getLegV2Values } from '../../../utils/legV2';
 import { extractArgs, HandlerArgs } from '../common';
@@ -422,6 +423,8 @@ const recordHolderEvent = async (
   const holder = await eventHolder(rawHolder, args);
   const callerDid = getTextValue(rawCaller);
 
+  const before = (await InstructionAffirmation.get(holderAffirmationId(instructionId, holder)))
+    ?.status;
   const affirmation = await setHolderAffirmation(instructionId, holder, {
     status,
     isAutomaticallyAffirmed,
@@ -452,6 +455,9 @@ const recordHolderEvent = async (
   ];
   if (status === AffirmStatusEnum.Affirmed && !isAutomaticallyAffirmed) {
     writes.push(addSignerToLegs({ blockEventId, block, eventIdx }, signerId, instructionId));
+  }
+  if (affirmation) {
+    writes.push(applyApprovalChange(instructionId, holder, before, status, args));
   }
 
   await Promise.all(writes);
@@ -520,7 +526,8 @@ export const handleAutomaticAffirmation = (event: SubstrateEvent): Promise<void>
  * Maps the event - `settlement.InstructionRejected`
  */
 export const handleInstructionRejected = async (event: SubstrateEvent): Promise<void> => {
-  const { extrinsic, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { extrinsic, blockEventId } = args;
   const { callerDid: rawCaller, instructionId: rawInstructionId } = decodeEvent(event);
 
   const callerDid = getTextValue(rawCaller);
@@ -529,6 +536,7 @@ export const handleInstructionRejected = async (event: SubstrateEvent): Promise<
 
   // rejecting is a fact about the instruction, not any holder's approval, which keeps its state
   const instruction = await getInstruction(instructionId);
+  await releaseInstruction(instruction, args);
   instruction.status = InstructionStatusEnum.Rejected;
   instruction.rejectedById = callerDid;
   instruction.rejectedBySignerId = signerId;
@@ -555,13 +563,17 @@ export const handleInstructionRejected = async (event: SubstrateEvent): Promise<
  *   - settlement.InstructionUnlocked
  */
 export const handleInstructionFinalizedEvent = async (event: SubstrateEvent): Promise<void> => {
-  const { extrinsic, eventId, blockEventId, block, eventIdx } = extractArgs(event);
+  const args = extractArgs(event);
+  const { extrinsic, eventId, blockEventId, block, eventIdx } = args;
   const { callerDid: rawCaller, instructionId: rawInstructionId } = decodeEvent(event);
 
   const address = getSignerAddress(extrinsic);
   const instructionId = processInstructionId(rawInstructionId);
   const instruction = await getInstruction(instructionId);
 
+  if (eventId === EventIdEnum.InstructionExecuted) {
+    await releaseInstruction(instruction, args);
+  }
   instruction.status = instructionStatusMap[eventId];
   instruction.updatedEventId = blockEventId;
 

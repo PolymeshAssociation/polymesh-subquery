@@ -4,6 +4,8 @@
  */
 import {
   handleBenefitClaimed,
+  handleDistributionCreated,
+  handleDistributionRemoved,
   handleReclaimed,
   receivedBenefit,
   withheldTax,
@@ -144,5 +146,71 @@ describe('the tax withheld from a benefit', () => {
     ['123456789012345678901', 150000, '18518518351851851835'], // 18518518351851851835.15
   ])('of %s at %s parts per million is %s', (benefit, tax, expected) => {
     expect(withheldTax(BigInt(benefit), BigInt(tax))).toBe(BigInt(expected));
+  });
+});
+
+describe("a distribution's lock", () => {
+  const PORTFOLIO = `${TEST_DID}/2`;
+  const HOLDING = `${CURRENCY}/${PORTFOLIO}`;
+  let db: MockDb;
+
+  const event = (method: string, data: unknown[]) =>
+    tupleEvent({ section: 'capitalDistribution', method, data });
+  const locked = () => db.Holding[HOLDING].locked;
+
+  beforeEach(async () => {
+    db = mockStore({
+      Asset: { [CURRENCY]: { id: CURRENCY, isDivisible: true } },
+      CorporateAction: { [ID]: { id: ID } },
+      Holding: { [HOLDING]: { id: HOLDING, locked: BigInt(5), lockedNftCount: 0 } },
+    });
+    await handleDistributionCreated(
+      event('Created', [
+        codec(TEST_DID),
+        CA_ID,
+        codec({
+          from: { did: TEST_DID, kind: { user: 2 } },
+          currency: CURRENCY,
+          perShare: 1,
+          amount: 1000,
+          remaining: 1000,
+          reclaimed: false,
+          paymentAt: 1,
+          expiresAt: null,
+        }),
+      ])
+    );
+  });
+
+  afterEach(() => {
+    expect(db.IndexerAnomaly).toBeUndefined();
+  });
+
+  it('is on the currency it pays in, from its creation', () => {
+    expect(locked()).toBe(BigInt(1005));
+  });
+
+  it('falls by the whole benefit, its tax included, and ends with a reclaim', async () => {
+    await handleBenefitClaimed(
+      event('BenefitClaimed', [
+        codec(TEST_DID),
+        codec(TEST_DID),
+        CA_ID,
+        codec({}),
+        codec(300),
+        codec(100000),
+      ])
+    );
+    expect(locked()).toBe(BigInt(705));
+
+    await handleReclaimed(event('Reclaimed', [codec(TEST_DID), CA_ID, codec(700)]));
+    expect(locked()).toBe(BigInt(5));
+  });
+
+  it('ends when the distribution is removed', async () => {
+    await handleDistributionRemoved(event('Removed', [codec(TEST_DID), CA_ID]));
+
+    expect(locked()).toBe(BigInt(5));
+    expect(db.Distribution[ID]).toBeUndefined();
   });
 });

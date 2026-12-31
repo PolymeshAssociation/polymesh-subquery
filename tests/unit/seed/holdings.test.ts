@@ -45,6 +45,22 @@ describe('from 8.1', () => {
     chain.put('asset.assetBalance', [KEY, ASSET], 10);
     chain.put('asset.frozenBalance', [KEY, ASSET], 3);
     chain.put('asset.frozenAccounts', [KEY, ASSET], true);
+    chain.put('portfolio.portfolioLockedAssets', [user(0), ASSET], 40);
+    chain.put('asset.lockedBalance', [KEY, ASSET], 6);
+    // an instruction whose sender of token 1 has affirmed, and of token 2 has not
+    const details = { venueId: 7, settlementType: 'SettleOnAffirmation', createdAt: 1 };
+    chain.put('settlement.instructionDetails', [42], details);
+    chain.put('settlement.instructionStatuses', [42], 'Pending');
+    [
+      { sender: { Portfolio: user(0) }, receiver: { Account: KEY }, id: 1 },
+      { sender: { Account: KEY }, receiver: { Portfolio: user(0) }, id: 2 },
+    ].forEach(({ sender, receiver, id }, i) =>
+      chain.put('settlement.instructionLegs', [42, i], {
+        NonFungible: { sender, receiver, nfts: { assetId: NFTS, ids: [id] } },
+      })
+    );
+    chain.put('settlement.userAffirmations', [{ Portfolio: user(0) }, 42], 'Affirmed');
+    chain.put('settlement.userAffirmations', [{ Account: KEY }, 42], 'Pending');
     // the identity's own total, which the chain keeps apart from its portfolios'
     chain.put('asset.balanceOf', [ASSET, DID], 130);
     chain.put('nft.owner', [NFTS, 1], { Portfolio: user(0) });
@@ -110,6 +126,19 @@ describe('from 8.1', () => {
     });
     expect(rows('Nft')[`${NFTS}/0000000002`]).toMatchObject({ holdingId: `${NFTS}/${KEY}` });
     expect(rows('Holding')[`${NFTS}/${DID}/0`]).toMatchObject({ nftCount: 1, amount: '0' });
+  });
+
+  it("seeds what's locked of each holding", () => {
+    expect(rows('Holding')[`${ASSET}/${DID}/0`]).toMatchObject({ locked: '40' });
+    expect(rows('Holding')[`${ASSET}/${DID}/2`]).toMatchObject({ locked: '0' });
+    expect(rows('Holding')[`${ASSET}/${KEY}`]).toMatchObject({ locked: '6' });
+  });
+
+  it('seeds a token with the instruction its holder affirmed, and none while that is pending', () => {
+    expect(rows('Nft')[`${NFTS}/0000000001`].lockedById).toBe('0000000042');
+    expect(rows('Nft')[`${NFTS}/0000000002`].lockedById).toBeFalsy();
+    expect(rows('Holding')[`${NFTS}/${DID}/0`]).toMatchObject({ lockedNftCount: 1 });
+    expect(rows('Holding')[`${NFTS}/${KEY}`]).toMatchObject({ lockedNftCount: 0 });
   });
 
   it('seeds the allowances, their spending counted from the start', () => {

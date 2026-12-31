@@ -6,6 +6,7 @@ import {
   pendingHolderAffirmation,
   pendingMediatorAffirmation,
 } from '../../mappings/entities/settlements/holderAffirmations';
+import { legLock } from '../../mappings/entities/settlements/instructionLocks';
 import {
   AffirmStatusEnum,
   Instruction,
@@ -17,7 +18,7 @@ import {
   Venue,
 } from '../../types';
 import { isObject, memberOf, variantOf } from '../../utils/codec';
-import { dateOfMoment, getDateValue, padNumericId } from '../../utils/common';
+import { dateOfMoment, getDateValue, nftRowId, padNumericId } from '../../utils/common';
 import { accountHolder, meshPortfolioToAssetHolder, portfolioHolder } from '../../utils/portfolios';
 import {
   getLegsValue,
@@ -133,7 +134,7 @@ interface Bundle {
   affirmations: InstructionAffirmation[];
 }
 
-const SETTLEMENT_READS: StorageRef[] = [
+export const SETTLEMENT_READS: StorageRef[] = [
   'settlement.instructionDetails',
   'settlement.instructionStatuses',
   'settlement.instructionMemos',
@@ -281,10 +282,6 @@ const venueRowId = (venueId: unknown): string | undefined =>
     ? padNumericId(String(venueId))
     : undefined;
 
-/** The chain's JSON for an amount or a token id: a number, or hex for a large one */
-const asBigInt = (amount: unknown): bigint | undefined =>
-  amount === undefined || amount === null ? undefined : BigInt(amount as string);
-
 /** An instruction the chain holds, with the rows written with it */
 const bundleOf = async (
   views: SettlementViews,
@@ -320,8 +317,6 @@ const bundleOf = async (
     Leg.create({
       id: `${instructionId}/${leg.legIndex}`,
       ...leg,
-      amount: asBigInt(leg.amount),
-      nftIds: leg.nftIds?.map(nftId => asBigInt(nftId) as bigint),
       instructionId,
       addresses: [],
       ...created(ctx),
@@ -383,6 +378,36 @@ const bundles = (snap: ChainSnapshot, ctx: SeedContext): Promise<Bundle[]> =>
     return result;
   });
 
+/** The instruction each locked token is locked for, by the token's row id */
+export const tokenLocks = async (
+  snap: ChainSnapshot,
+  ctx: SeedContext
+): Promise<Map<string, string>> => {
+  const locks = new Map<string, string>();
+  (await bundles(snap, ctx)).forEach(({ instruction, legs, affirmations }) => {
+    const affirmed = new Set(
+      affirmations
+        .filter(({ status }) => status === AffirmStatusEnum.Affirmed)
+        .map(({ accountId, portfolioId }) => accountId ?? portfolioId)
+    );
+    legs.forEach(leg => {
+      const lock = legLock(leg, instruction.id);
+      if (lock && affirmed.has(lock.holderId)) {
+        lock.nftIds?.forEach(nftId =>
+          locks.set(nftRowId(lock.assetId, nftId.toString()), instruction.id)
+        );
+      }
+    });
+  });
+  return locks;
+};
+
+// 5.x keeps the status in the details and a leg as a plain transfer
+export const SETTLEMENT_OLD_SHAPES: Seeder['oldShapes'] = {
+  'settlement.instructionDetails': [5000002],
+  'settlement.instructionLegs': [5000002],
+};
+
 const bundleSeeder = <T extends { id: string }>(
   entity: string,
   pick: (bundle: Bundle) => T[],
@@ -390,11 +415,7 @@ const bundleSeeder = <T extends { id: string }>(
 ): Seeder<T> => ({
   entity,
   reads: SETTLEMENT_READS,
-  // 5.x keeps the status in the details and a leg as a plain transfer
-  oldShapes: {
-    'settlement.instructionDetails': [5000002],
-    'settlement.instructionLegs': [5000002],
-  },
+  oldShapes: SETTLEMENT_OLD_SHAPES,
   async *rows(snap, ctx) {
     yield* pagesOf((await bundles(snap, ctx)).flatMap(pick));
   },

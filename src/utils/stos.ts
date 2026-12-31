@@ -5,7 +5,6 @@ import { FundraiserTierJson, Sto } from '../types';
 import { AssetIdWithTicker, getAssetId, getAssetIdWithTicker } from './assets';
 import {
   capitalizeFirstLetter,
-  extractBigInt,
   extractString,
   extractValue,
   getDateValue,
@@ -51,7 +50,7 @@ export const getFundraiserDetails = async (
         total: BigInt(tier.total).toString(),
       })
     ),
-    minimumInvestment: extractBigInt(rest, 'minimum_investment'),
+    minimumInvestment: BigInt(extractString(rest, 'minimum_investment')),
     offeringAssetId: await getOfferingAssetId(item, block),
     offeringPortfolioId: getPortfolioId(offeringPortfolio),
     raisingAssetId,

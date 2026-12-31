@@ -188,7 +188,9 @@ export const getHolding = async (
       identityId: holder.identityId || undefined,
       amount: BigInt(0),
       frozen: BigInt(0),
+      locked: BigInt(0),
       nftCount: 0,
+      lockedNftCount: 0,
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
     });

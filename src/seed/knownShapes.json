@@ -68,6 +68,9 @@
   "asset.identifiers": [
     "[[\"[u8;12]\"],\"Vec<PolymeshPrimitivesAssetIdentifier>\",[\"Blake2_128Concat\"]]"
   ],
+  "asset.lockedBalance": [
+    "[[\"AccountId32\",\"[u8;16]\"],\"u128\",[\"Twox64Concat\",\"Blake2_128Concat\"]]"
+  ],
   "asset.mandatoryMediators": [
     "[[\"[u8;12]\"],\"BTreeSet<PolymeshPrimitivesIdentityId>\",[\"Blake2_128Concat\"]]",
     "[[\"[u8;16]\"],\"BTreeSet<PolymeshPrimitivesIdentityId>\",[\"Blake2_128Concat\"]]"
@@ -359,6 +362,10 @@
     "[[\"{\\\"did\\\":\\\"PolymeshPrimitivesIdentityId\\\",\\\"kind\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioKind\\\"}\"],\"[u8;32]\",[\"Twox64Concat\"]]"
   ],
   "portfolio.portfolioFrozenAssets": [
+    "[[\"{\\\"did\\\":\\\"PolymeshPrimitivesIdentityId\\\",\\\"kind\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioKind\\\"}\",\"[u8;16]\"],\"u128\",[\"Twox64Concat\",\"Blake2_128Concat\"]]"
+  ],
+  "portfolio.portfolioLockedAssets": [
+    "[[\"{\\\"did\\\":\\\"PolymeshPrimitivesIdentityId\\\",\\\"kind\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioKind\\\"}\",\"[u8;12]\"],\"u128\",[\"Twox64Concat\",\"Blake2_128Concat\"]]",
     "[[\"{\\\"did\\\":\\\"PolymeshPrimitivesIdentityId\\\",\\\"kind\\\":\\\"PolymeshPrimitivesIdentityIdPortfolioKind\\\"}\",\"[u8;16]\"],\"u128\",[\"Twox64Concat\",\"Blake2_128Concat\"]]"
   ],
   "portfolio.portfolioNFT": [

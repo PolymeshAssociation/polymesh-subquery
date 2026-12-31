@@ -8,10 +8,22 @@ import {
   getTextValue,
   specVersionOf,
 } from '../../../utils';
+import { AssetLock, lockAssets, releaseAssets } from './assetLocks';
 import { extractArgs, getAssetOrAnomaly, getOrAnomaly } from '../common';
 
+/** A distribution's lock on the portfolio paying it: `amount` of what it has left, or all of it */
+const distributionLock = (
+  distribution: Pick<Distribution, 'currencyId' | 'portfolioId' | 'remaining'>,
+  amount = distribution.remaining
+): AssetLock => ({
+  assetId: distribution.currencyId,
+  holderId: distribution.portfolioId,
+  amount,
+});
+
 export const handleDistributionCreated = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block, blockEventId } = args;
   const [rawDid, rawCaId, rawDistribution] = params;
 
   const { localId, assetId } = await getCaIdValue(rawCaId, block);
@@ -44,14 +56,20 @@ export const handleDistributionCreated = async (event: SubstrateEvent): Promise<
     createdEventId: blockEventId,
     updatedEventId: blockEventId,
   }).save();
+  await lockAssets([distributionLock(distributionDetails)], args);
 };
 
 export const handleDistributionRemoved = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block } = args;
   const [, rawCaId] = params;
 
   const { localId, assetId } = await getCaIdValue(rawCaId, block);
 
+  const distribution = await Distribution.get(`${assetId}/${localId}`);
+  if (distribution) {
+    await releaseAssets([distributionLock(distribution)], args);
+  }
   await Distribution.remove(`${assetId}/${localId}`);
 };
 
@@ -83,7 +101,8 @@ export const receivedBenefit = (
 };
 
 export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block, blockEventId } = args;
   const [, rawClaimantDid, rawCaId, , rawAmount, rawTax] = params;
 
   const targetId = getTextValue(rawClaimantDid);
@@ -127,11 +146,16 @@ export const handleBenefitClaimed = async (event: SubstrateEvent): Promise<void>
     createdEventId: blockEventId,
   });
 
-  await Promise.all([distributionPayment.save(), distribution.save()]);
+  await Promise.all([
+    distributionPayment.save(),
+    distribution.save(),
+    releaseAssets([distributionLock(distribution, amount)], args),
+  ]);
 };
 
 export const handleReclaimed = async (event: SubstrateEvent): Promise<void> => {
-  const { params, block, blockEventId } = extractArgs(event);
+  const args = extractArgs(event);
+  const { params, block, blockEventId } = args;
   const [rawEventDid, rawCaId, rawAmount] = params;
 
   const targetId = getTextValue(rawEventDid);
@@ -157,6 +181,7 @@ export const handleReclaimed = async (event: SubstrateEvent): Promise<void> => {
     }).save(),
   ];
   if (distribution) {
+    promises.push(releaseAssets([distributionLock(distribution)], args));
     // a reclaim takes back all that remains
     distribution.remaining = BigInt(0);
     distribution.updatedEventId = blockEventId;

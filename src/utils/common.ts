@@ -63,7 +63,11 @@ export const extractString = (obj: unknown, key: string): string => extractValue
 
 export const extractNumber = (obj: unknown, key: string): number => extractValue<number>(obj, key);
 
-export const extractBigInt = (obj: unknown, key: string): bigint => extractValue<bigint>(obj, key);
+/** From JSON, where a chain integer is a number, or hex text once it outgrows one */
+export const extractBigInt = (obj: unknown, key: string): bigint | undefined => {
+  const value = extractValue<bigint | number | string | null | undefined>(obj, key);
+  return value === undefined || value === null ? undefined : BigInt(value);
+};
 
 /**
  * @returns a javascript object built using an `iterable` of keys and values.
