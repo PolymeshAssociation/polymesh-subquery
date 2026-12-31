@@ -132,6 +132,13 @@ describe('from 8.0', () => {
     payingKeyOffer(OTHER_USER, 4, 40);
     payingKeyOffer(PROPOSER, 14, 999);
 
+    // offers made while the same paying key's subsidy is live
+    payingKeyOffer(SIGNER, 15, 333);
+    chain.put('relayer.pendingSubsidies', [SIGNER, PAYER], 444);
+    chain.put('relayer.subsidies', [PAYER], { payingKey: PAYER, remaining: 60 });
+    payingKeyOffer(PAYER, 17, 170);
+    payingKeyOffer(PAYER, 5, 50);
+
     // an offer of a seat on an account that is no multisig, which can't be accepted
     chain.put('identity.authorizations', [{ Account: OTHER_USER }, 13], {
       authorizationData: { AddMultiSigSigner: PAYER },
@@ -267,6 +274,19 @@ describe('from 8.0', () => {
     expect(rows('Subsidy')[`${MS}/${PAYER}`].allowance).toBe('70');
     expect(rows('Subsidy')[`${OTHER_USER}/${PAYER}`].allowance).toBe('210');
     expect(rows('Subsidy')[`${PROPOSER}/${PAYER}`].allowance).toBe('100');
+  });
+
+  it('seeds an offer made while the subsidy is live beside it, chosen the same way', () => {
+    expect(rows('Subsidy')[`${SIGNER}/${PAYER}`]).toMatchObject({
+      allowance: '500',
+      isAccepted: true,
+      pendingAllowance: '444',
+    });
+    expect(rows('Subsidy')[`${PAYER}/${PAYER}`]).toMatchObject({
+      allowance: '60',
+      isAccepted: true,
+      pendingAllowance: '170',
+    });
   });
 });
 

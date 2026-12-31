@@ -39,9 +39,8 @@ const ensureAccounts = async (
  * An offer of a subsidy. It changes nothing until it is accepted.
  *
  * The same paying key can offer again while its earlier subsidy is still live, and the chain goes on
- * paying from that subsidy until the new offer is accepted. The row is keyed on the pair, so it
- * cannot hold both. It keeps the live subsidy, and the acceptance takes up the new one; overwriting
- * it here would charge the user every fee the paying key covers in between.
+ * paying from that subsidy until the new offer is accepted. So `allowance` stays that of the live
+ * subsidy, and the new offer's limit is kept beside it in `pendingAllowance`.
  */
 export const offerSubsidy = async (
   { userKey, payingKey, limit }: { userKey: string; payingKey: string; limit: bigint },
@@ -50,6 +49,9 @@ export const offerSubsidy = async (
   const existing = await Subsidy.get(subsidyId(userKey, payingKey));
 
   if (existing?.isAccepted && !existing.isRemoved) {
+    existing.pendingAllowance = limit;
+    existing.updatedEventId = blockEventId;
+    await existing.save();
     return;
   }
 
@@ -222,6 +224,9 @@ const endOrReoffer = async (
     eventIdx
   );
 
+  // it was beside a live subsidy, and there is none now
+  subsidy.pendingAllowance = undefined;
+
   if (offer === undefined) {
     subsidy.isRemoved = true;
     if (remaining !== undefined) {
@@ -240,7 +245,8 @@ const endOrReoffer = async (
 
 /**
  * An offer from `payingKey` to `userKey` was withdrawn, rejected or given up on. A live subsidy
- * goes on; a row that holds an offer ends it, or shows another offer still pending.
+ * goes on, beside whichever offer is still pending; a row that holds an offer ends it, or shows
+ * another offer still pending.
  */
 export const endSubsidyOffer = async (
   userKey: string,
@@ -251,11 +257,15 @@ export const endSubsidyOffer = async (
 ): Promise<void> => {
   const subsidy = await Subsidy.get(subsidyId(userKey, payingKey));
 
-  if (!subsidy || subsidy.isAccepted || subsidy.isRemoved) {
+  if (!subsidy || subsidy.isRemoved) {
     return;
   }
 
-  await endOrReoffer(subsidy, block, eventIdx);
+  if (subsidy.isAccepted) {
+    subsidy.pendingAllowance = await readPendingOffer(userKey, payingKey, block, eventIdx);
+  } else {
+    await endOrReoffer(subsidy, block, eventIdx);
+  }
   subsidy.updatedEventId = blockEventId;
 
   await subsidy.save();
@@ -311,6 +321,8 @@ export const handleSubsidyAccepted = async (event: SubstrateEvent): Promise<void
     'initialPolyxLimit' in decoded
       ? getBigIntValue(decoded.initialPolyxLimit)
       : (await readChainAllowance(userKey, payingKey, block, eventIdx)) ?? subsidy.allowance;
+  // the offer accepted is gone, but another can still be pending
+  subsidy.pendingAllowance = await readPendingOffer(userKey, payingKey, block, eventIdx);
   subsidy.updatedEventId = blockEventId;
 
   await subsidy.save();

@@ -3104,8 +3104,10 @@ type Subsidy @entity {
   beneficiaryAccount: Account! @index
   "pays the fees"
   payingAccount: Account! @index
-  "current POLYX limit (remaining)"
+  "current POLYX limit (remaining), or the limit offered while `isAccepted` is false"
   allowance: BigInt!
+  "The limit of a further offer from the same paying key, made while this subsidy is in force. It replaces `allowance` if the beneficiary accepts it. Null when there is none"
+  pendingAllowance: BigInt
   "Cumulative `SubsidyDebited`. Null across the pre-v8 range, where the chain emitted nothing to accumulate — which is not the same fact as a subsidy that was never drawn on"
   totalDebited: BigInt
   "false = approved/authorized but not yet accepted"

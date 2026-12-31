@@ -527,8 +527,11 @@ export const subsidySeeder: Seeder<Subsidy> = {
       });
     }
     const offer = (user: string, payer: string, limit: bigint) => {
+      const subsidy = rows.get(`${user}/${payer}`);
       // an accepted subsidy stays: the chain goes on paying from it until a new offer is accepted
-      if (!rows.get(`${user}/${payer}`)?.isAccepted) {
+      if (subsidy?.isAccepted) {
+        subsidy.pendingAllowance = limit;
+      } else {
         rows.set(`${user}/${payer}`, row(user, payer, limit, false));
       }
     };

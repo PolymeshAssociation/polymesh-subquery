@@ -1,5 +1,6 @@
 import { decodeEvent } from '../../src/decode';
 import {
+  endSubsidyOffer,
   handlePolyxLimitUpdated,
   handleSubsidyAccepted,
   handleSubsidyApproved,
@@ -298,13 +299,9 @@ describe('an acceptance with no preceding relayer approval', () => {
   it('creates the Subsidy rather than reporting it missing', async () => {
     const db = mockStoreAndChain(seedAccounts());
 
-    (globalThis as any).api.query = {
-      relayer: {
-        subsidies: jest.fn().mockResolvedValue({
-          toJSON: () => ({ payingKey: PAYING_KEY, remaining: 1_000_000_000 }),
-        }),
-      },
-    };
+    (globalThis as any).api.query = chainSubsidies({
+      live: { payingKey: PAYING_KEY, remaining: 1_000_000_000 },
+    });
 
     await handleSubsidyAccepted(
       tupleEvent({
@@ -469,8 +466,18 @@ describe('an offer still pending when a subsidy ends', () => {
     expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({ isRemoved: true, allowance: BigInt(450) });
   });
 
-  it('a withdrawn pending subsidy leaves the live subsidy it would have replaced', async () => {
+  it('keeps an offer made while the subsidy is live beside it, until it is withdrawn', async () => {
     const db = mockStoreAndChain({ ...seedAccounts(), Subsidy: { [SUBSIDY_ID]: live(500) } });
+
+    await handleSubsidyApproved(v8('ApprovedSubsidy', 900));
+
+    expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({
+      isAccepted: true,
+      isRemoved: false,
+      allowance: BigInt(500),
+      totalDebited: BigInt(40),
+      pendingAllowance: BigInt(900),
+    });
 
     await handleSubsidyRemoved(v8('RemovedPendingSubsidy', 900));
 
@@ -478,6 +485,73 @@ describe('an offer still pending when a subsidy ends', () => {
       isAccepted: true,
       isRemoved: false,
       allowance: BigInt(500),
+    });
+    expect(db.Subsidy[SUBSIDY_ID].pendingAllowance).toBeUndefined();
+  });
+
+  it('takes the offer up when it is accepted, after the chain removes the live subsidy', async () => {
+    const db = mockStoreAndChain({ ...seedAccounts(), Subsidy: { [SUBSIDY_ID]: live(500) } });
+
+    await handleSubsidyApproved(v8('ApprovedSubsidy', 900));
+    await handleSubsidyRemoved(v8('RemovedSubsidy', 500));
+    await handleSubsidyAccepted(v8('AcceptedSubsidy', 900));
+
+    expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({
+      isAccepted: true,
+      isRemoved: false,
+      allowance: BigInt(900),
+    });
+    expect(db.Subsidy[SUBSIDY_ID].pendingAllowance).toBeUndefined();
+  });
+
+  it('moves the offer into the row when the live subsidy ends without it', async () => {
+    const db = mockStoreAndChain({ ...seedAccounts(), Subsidy: { [SUBSIDY_ID]: live(500) } });
+    (globalThis as any).api.query = chainSubsidies({ pending: 900 });
+
+    await handleSubsidyApproved(v8('ApprovedSubsidy', 900));
+    await handleSubsidyRemoved(v8('RemovedSubsidy', 450));
+
+    expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({ isAccepted: false, allowance: BigInt(900) });
+    expect(db.Subsidy[SUBSIDY_ID].pendingAllowance).toBeUndefined();
+  });
+
+  it('before 8.0, a withdrawn offer leaves an earlier one pending beside the subsidy', async () => {
+    const db = mockStoreAndChain({
+      ...seedAccounts(),
+      Subsidy: { [SUBSIDY_ID]: { ...live(500), pendingAllowance: BigInt(200) } },
+    });
+    (globalThis as any).api.query = chainSubsidies({ offers: [[10, PAYING_KEY, 300]] });
+
+    await endSubsidyOffer(
+      USER_KEY,
+      PAYING_KEY,
+      preV8('AuthorizedPayingKey', [0, 0]).block,
+      0,
+      '1/0'
+    );
+
+    expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({
+      isAccepted: true,
+      allowance: BigInt(500),
+      pendingAllowance: BigInt(300),
+    });
+  });
+
+  it('before 8.0, an acceptance leaves another offer pending beside the subsidy', async () => {
+    const db = mockStoreAndChain(seedAccounts());
+    await handleSubsidyApproved(preV8('AuthorizedPayingKey', [100, 57751]));
+    await handleSubsidyApproved(preV8('AuthorizedPayingKey', [20, 57914]));
+    (globalThis as any).api.query = chainSubsidies({
+      live: { payingKey: PAYING_KEY, remaining: 100 },
+      offers: [[57914, PAYING_KEY, 20]],
+    });
+
+    await handleSubsidyAccepted(preV8('AcceptedPayingKey'));
+
+    expect(db.Subsidy[SUBSIDY_ID]).toMatchObject({
+      isAccepted: true,
+      allowance: BigInt(100),
+      pendingAllowance: BigInt(20),
     });
   });
 
