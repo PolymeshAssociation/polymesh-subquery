@@ -1018,6 +1018,7 @@ const getAssetAllowance = async (
       spenderId,
       amount: BigInt(0),
       totalSpent: BigInt(0),
+      approvedEventId: blockEventId,
       createdEventId: blockEventId,
       updatedEventId: blockEventId,
     })
@@ -1043,6 +1044,7 @@ export const handleApproval = async (event: SubstrateEvent): Promise<void> => {
   );
 
   allowance.amount = getBigIntValue(rawAmount);
+  allowance.approvedEventId = blockEventId;
   allowance.updatedEventId = blockEventId;
 
   await allowance.save();

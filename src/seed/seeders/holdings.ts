@@ -369,6 +369,7 @@ export const assetAllowanceSeeder: Seeder<AssetAllowance> = {
             spenderId: spender,
             amount: BigInt(value.toString()),
             totalSpent: BigInt(0),
+            approvedEventId: ctx.eventId,
             createdEventId: ctx.eventId,
             updatedEventId: ctx.eventId,
           }),
