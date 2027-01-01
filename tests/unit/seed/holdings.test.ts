@@ -3,10 +3,12 @@
  * them, each token where it is, and the allowances and approvals over them.
  */
 import { SEED_EVENT_ID } from '../../../src/mappings/consts';
+import { handleApproval } from '../../../src/mappings/entities/assets/mapAsset';
 import { seed } from '../../../src/seed/seeder';
 import { SEEDERS } from '../../../src/seed/seeders';
 import { accountRows } from '../../../src/seed/seeders/identities';
 import { snapshotAtParent } from '../../../src/seed/snapshot';
+import { codec, mockLedgerAccountQuery, tupleEvent } from '../helpers';
 import { fakeChain, FakeChain } from './fakeChain';
 import { byId } from './goldens';
 
@@ -145,6 +147,7 @@ describe('from 8.1', () => {
     expect(rows('AssetAllowance')[`${ASSET}/${KEY}/${SPENDER}`]).toMatchObject({
       amount: '7',
       totalSpent: '0',
+      approvedEventId: SEED_EVENT_ID,
     });
   });
 
@@ -158,6 +161,40 @@ describe('from 8.1', () => {
 
   it('gives every account they name an Account row', () => {
     expect(Object.keys(rows('Account')).sort()).toEqual([KEY, SPENDER].sort());
+  });
+});
+
+describe('a seeded allowance', () => {
+  it('takes the event of a later approval', async () => {
+    const chain = fakeChain(8_001_020);
+    chain.put('asset.allowances', [KEY, SPENDER, ASSET], 7);
+    await seed(
+      snapshotAtParent(chain.block),
+      {
+        block: chain.block,
+        blockId: '0000001000',
+        eventId: SEED_EVENT_ID,
+        datetime: START,
+        specVersion: 8_001_020,
+      },
+      { seeders: SEEDERS.filter(({ entity }) => entity === 'AssetAllowance'), accountRows }
+    );
+    (globalThis as any).api.query = mockLedgerAccountQuery();
+
+    await handleApproval(
+      tupleEvent({
+        section: 'asset',
+        method: 'Approval',
+        data: [KEY, SPENDER, ASSET, '9'].map(value => codec(value)),
+        blockNumber: '1001',
+      })
+    );
+
+    expect(byId(chain.rows('AssetAllowance'))[`${ASSET}/${KEY}/${SPENDER}`]).toMatchObject({
+      amount: '9',
+      createdEventId: SEED_EVENT_ID,
+      approvedEventId: expect.stringMatching(/^0000001001\//),
+    });
   });
 });
 

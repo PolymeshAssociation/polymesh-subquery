@@ -12,8 +12,11 @@ const ASSET = '0xasset0000000000000000000000000a';
 const OWNER = '5Owner00000000000000000000000000000000000000000000';
 const SPENDER = '5Spender000000000000000000000000000000000000000000';
 
-const allowanceEvent = (method: 'Approval' | 'AllowanceSpent', values: string[]) =>
-  tupleEvent({ section: 'asset', method, data: values.map(v => codec(v)), blockNumber: '800' });
+const allowanceEvent = (
+  method: 'Approval' | 'AllowanceSpent',
+  values: string[],
+  blockNumber = '800'
+) => tupleEvent({ section: 'asset', method, data: values.map(v => codec(v)), blockNumber });
 
 /**
  * The same event as a struct-style one, as a later v8 testnet runtime emits it: metadata names
@@ -126,5 +129,59 @@ describe('asset allowances', () => {
     );
     expect(db['AssetAllowance'][id].amount).toBe(BigInt(600));
     expect(db['AssetAllowance'][id].totalSpent).toBe(BigInt(390));
+  });
+
+  describe('approvedEvent', () => {
+    const approve = (amount: string, blockNumber: string) =>
+      handleApproval(allowanceEvent('Approval', [OWNER, SPENDER, ASSET, amount], blockNumber));
+    const spend = (spent: string, remaining: string, blockNumber: string) =>
+      handleAllowanceSpent(
+        allowanceEvent('AllowanceSpent', [OWNER, SPENDER, ASSET, spent, remaining], blockNumber)
+      );
+    const inBlock = (blockNumber: string) =>
+      expect.stringMatching(new RegExp(`^${blockNumber.padStart(10, '0')}/`));
+
+    it('stays at the approval when the allowance is spent', async () => {
+      await approve('1000', '800');
+      await spend('300', '700', '801');
+
+      expect(db['AssetAllowance'][id]).toMatchObject({
+        approvedEventId: inBlock('800'),
+        updatedEventId: inBlock('801'),
+      });
+    });
+
+    it('is the last approval after a revoke, and createdEvent the first', async () => {
+      await approve('1000', '800');
+      await approve('0', '801');
+      expect(db['AssetAllowance'][id].approvedEventId).toEqual(inBlock('801'));
+
+      await approve('500', '802');
+      expect(db['AssetAllowance'][id]).toMatchObject({
+        createdEventId: inBlock('800'),
+        approvedEventId: inBlock('802'),
+      });
+    });
+
+    it('moves when the amount is changed while the allowance is live', async () => {
+      await approve('1000', '800');
+      await approve('250', '801');
+
+      expect(db['AssetAllowance'][id].approvedEventId).toEqual(inBlock('801'));
+    });
+
+    it('falls back to the spend that created the row, until an approval', async () => {
+      await spend('300', '700', '800');
+      expect(db['AssetAllowance'][id]).toMatchObject({
+        createdEventId: inBlock('800'),
+        approvedEventId: inBlock('800'),
+      });
+
+      await spend('100', '600', '801');
+      expect(db['AssetAllowance'][id].approvedEventId).toEqual(inBlock('800'));
+
+      await approve('1000', '802');
+      expect(db['AssetAllowance'][id].approvedEventId).toEqual(inBlock('802'));
+    });
   });
 });

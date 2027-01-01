@@ -3774,6 +3774,12 @@ type AssetAllowance @entity {
   amount: BigInt!
   "lifetime total spent against this allowance"
   totalSpent: BigInt!
+  """
+  The latest `Approval` event for this owner, spender and asset, including one that changes the
+  amount or revokes it with 0. Spending does not change it. Where the index started after that
+  approval, it is the event that created the row, a spend or the seed, until the next approval
+  """
+  approvedEvent: Event!
   createdEvent: Event!
   updatedEvent: Event!
 }
